@@ -9,7 +9,7 @@ export function WorkTrustPanel({needId,technicianId,selectedTechnicianId,status,
  const [stage,setStage]=useState<'antes'|'durante'|'despues'>('antes'),[image,setImage]=useState<{mime:string;name:string;data:string}|null>(null);
  const [score,setScore]=useState(5),[comment,setComment]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const isTechnician=!!technicianId;
- const headers=useCallback(()=>isTechnician?{Authorization:`Bearer ${techSession.get()||''}`}:{'X-Need-Token':accessToken||''},[isTechnician,accessToken]);
+ const headers=useCallback((): Record<string,string>=>isTechnician?{Authorization:`Bearer ${techSession.get()||''}`}:{'X-Need-Token':accessToken||''},[isTechnician,accessToken]);
  const load=useCallback(async()=>{
   try{const qs=isTechnician?`?technicianId=${encodeURIComponent(technicianId||'')}`:'';
    const r=await fetch(`/api/necesidades/${encodeURIComponent(needId)}/control${qs}`,{headers:headers()});

@@ -26,14 +26,14 @@ export const HistoryModal: React.FC<{activeProfile?:ActiveUserProfile;onClose:()
    if(isTech){
     if(!technicianId||!techSession.get()){setRows([]);setError('Inicia sesión como técnico para consultar tus trabajos.');return;}
     const mine=selected.filter(n=>n.selectedTechnicianId===technicianId);
-    const verified=await Promise.all(mine.map(async need=>{
+    const verified=await Promise.all(mine.map(async (need): Promise<Row|null>=>{
      const r=await fetch(`/api/necesidades/${encodeURIComponent(need.id)}/mi-estado?technicianId=${encodeURIComponent(technicianId)}`,{headers:{Authorization:`Bearer ${techSession.get()}`}});
      return r.ok&&(await r.json()).selected?{need}:null;
     }));
     setRows(verified.filter((r):r is Row=>r!==null));
    }else if(activeProfile?.role==='cliente'){
     const owned=selected.filter(n=>{try{return !!localStorage.getItem('mo_need_'+n.id);}catch{return false;}});
-    const verified=await Promise.all(owned.map(async need=>{
+    const verified=await Promise.all(owned.map(async (need): Promise<Row|null>=>{
      const token=localStorage.getItem('mo_need_'+need.id)||'';
      const r=await fetch(`/api/necesidades/${encodeURIComponent(need.id)}/gestion`,{headers:{'X-Need-Token':token}});
      if(!r.ok)return null;

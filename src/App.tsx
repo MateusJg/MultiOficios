@@ -951,7 +951,7 @@ export default function App() {
           </section>
           <section id="mf-oportunidades" className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-5 scroll-mt-24">
             <div className="rounded-2xl bg-white border border-slate-200 shadow-sm">
-              <div className="px-2 sm:px-4 py-4"><OpportunitiesPanel technicianId={activeProfile?.role === 'colaborador' ? activeProfile.collaboratorId : undefined} publishOpen={publishNeedOpen} onTogglePublish={() => setPublishNeedOpen(v => !v)}/></div>
+              <div className="px-2 sm:px-4 py-4"><OpportunitiesPanel publishOpen={publishNeedOpen} onTogglePublish={() => setPublishNeedOpen(v => !v)}/></div>
             </div>
           </section>
           <div id="mf-servicios" className="scroll-mt-24" />

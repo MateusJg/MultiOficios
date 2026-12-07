@@ -13,7 +13,7 @@ export interface AdminMetrics {
 }
 
 export interface PaymentInitiationPayload {
-  method: 'pse' | 'nequi' | 'daviplata' | 'tarjeta_credito' | 'tarjeta' | 'billetera';
+  method: WorkContract['paymentMethod'] | 'nequi' | 'daviplata' | 'tarjeta_credito';
   bankEntity: string;
   amount: number;
   collaboratorId: string;
@@ -178,7 +178,7 @@ export const api = {
   },
 
   async syncCollaborator(colab: Collaborator, adminToken?: string): Promise<{ ok: boolean; colaborador: Collaborator }> {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', ...techAuthHeaders(), ...clientAuthHeader(id) };
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', ...techAuthHeaders() };
     if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
 
     const res = await fetch('/api/colaboradores', {

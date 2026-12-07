@@ -204,18 +204,11 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
 /**
  * ¿Puede esta petición actuar como el técnico indicado?
  *  - El administrador siempre puede.
- *  - Un técnico con contraseña necesita su token de sesión.
- *  - Los perfiles sin contraseña (demostración) siguen abiertos para poder probar la plataforma.
+ *  - El técnico, incluido el perfil de demostración, necesita su token de sesión.
  */
 function technicianAuthorized(req: Request, collaboratorId: string): boolean {
   const auth = req.headers.authorization;
-  if (verifyAdminToken(auth)) return true;
-  // Los técnicos de demostración también reciben un token firmado al iniciar sesión.
-  // Comprobarlo antes de aplicar la restricción a perfiles sin contraseña.
-  if (verifyTechnicianToken(auth, collaboratorId)) return true;
-  // Acceso sin token únicamente para muestras locales en desarrollo.
-  if (!credentialIds.has(collaboratorId)) return !isProduction && colaboradoresState.some(c => c.id === collaboratorId && c.isSample);
-  return false;
+  return verifyAdminToken(auth) || verifyTechnicianToken(auth, collaboratorId);
 }
 
 function contractCapability(req: Request, contract: WorkContract): boolean {
