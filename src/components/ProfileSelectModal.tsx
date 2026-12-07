@@ -17,9 +17,12 @@ import {
   FileText, 
   Sparkles, 
   Search,
-  ArrowRight
+  ArrowRight,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { Collaborator, ActiveUserProfile } from '../types';
+import { api } from '../services/api';
 
 interface ProfileSelectModalProps {
   currentProfile: ActiveUserProfile;
@@ -37,7 +40,7 @@ export const ProfileSelectModal: React.FC<ProfileSelectModalProps> = ({
   onClose,
 }) => {
   const [selectedRole, setSelectedRole] = useState<'cliente' | 'colaborador'>(
-    currentProfile.role === 'colaborador' ? 'colaborador' : 'cliente'
+    'colaborador'
   );
   
   // Technician sub-tab: 'registrado' (existing) or 'nuevo' (new registration)
@@ -58,6 +61,12 @@ export const ProfileSelectModal: React.FC<ProfileSelectModalProps> = ({
   const [verificationInput, setVerificationInput] = useState('');
   const [hasAttemptedValidation, setHasAttemptedValidation] = useState(false);
 
+  // Acceso con contraseña (técnicos reales)
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
   // Filter collaborator list
   const filteredColabs = useMemo(() => {
     return collaborators.filter((c) => 
@@ -71,35 +80,6 @@ export const ProfileSelectModal: React.FC<ProfileSelectModalProps> = ({
   const selectedCollaborator = useMemo(() => {
     return collaborators.find((c) => c.id === selectedColabId) || collaborators[0];
   }, [collaborators, selectedColabId]);
-
-  // Check if verification passes
-  const isIdentityVerified = useMemo(() => {
-    if (!selectedCollaborator || !verificationInput.trim()) return false;
-    
-    // Clean strings (digits only)
-    const inputDigits = verificationInput.replace(/\D/g, '');
-    const colabPhoneDigits = (selectedCollaborator.phone || '').replace(/\D/g, '');
-    const colabDocDigits = (selectedCollaborator.documentIdNumber || '').replace(/\D/g, '');
-
-    if (inputDigits.length < 4) return false;
-
-    // Matches if input contains or equals registered phone (or last 7-10 digits)
-    if (colabPhoneDigits && (colabPhoneDigits.includes(inputDigits) || inputDigits.includes(colabPhoneDigits.slice(-7)))) {
-      return true;
-    }
-
-    // Matches document ID if recorded
-    if (colabDocDigits && colabDocDigits === inputDigits) {
-      return true;
-    }
-
-    // Generic test pin / master confirmation for smooth demo/testing
-    if (inputDigits === '1234' || inputDigits === '2026') {
-      return true;
-    }
-
-    return false;
-  }, [selectedCollaborator, verificationInput]);
 
   const handleSave = () => {
     if (selectedRole === 'cliente') {
@@ -115,23 +95,63 @@ export const ProfileSelectModal: React.FC<ProfileSelectModalProps> = ({
         return;
       }
 
-      // Check validation for registered technician
-      if (!isIdentityVerified) {
-        setHasAttemptedValidation(true);
+      if (!selectedCollaborator) return;
+
+      // Técnico real: entra con su contraseña (la valida el servidor)
+      if (!selectedCollaborator.isDemo) {
+        if (!selectedCollaborator.hasPassword) {
+          setLoginError('Este perfil aún no tiene contraseña. Solicita al administrador que la restablezca.');
+          return;
+        }
+        if (!passwordInput) {
+          setLoginError('Escribe tu contraseña.');
+          return;
+        }
+        setIsLoggingIn(true);
+        setLoginError(null);
+        api
+          .technicianLogin(selectedCollaborator.id, passwordInput)
+          .then(() => {
+            onSelectProfile({
+              role: 'colaborador',
+              collaboratorId: selectedCollaborator.id,
+              name: selectedCollaborator.name,
+              phone: selectedCollaborator.phone,
+              avatar: selectedCollaborator.avatar,
+              specialtyTitle: selectedCollaborator.specialtyTitle,
+            });
+            setPasswordInput('');
+            onClose();
+          })
+          .catch((err: Error) => setLoginError(err.message || 'No se pudo iniciar sesión.'))
+          .finally(() => setIsLoggingIn(false));
         return;
       }
 
-      if (selectedCollaborator) {
-        onSelectProfile({
-          role: 'colaborador',
-          collaboratorId: selectedCollaborator.id,
-          name: selectedCollaborator.name,
-          phone: selectedCollaborator.phone,
-          avatar: selectedCollaborator.avatar,
-          specialtyTitle: selectedCollaborator.specialtyTitle,
-        });
-        onClose();
+      // El servidor es la fuente de verdad para validar el teléfono de demostración.
+      if (!verificationInput.trim()) {
+        setLoginError('Ingresa el teléfono registrado.');
+        return;
       }
+
+      setIsLoggingIn(true);
+      setLoginError(null);
+      setHasAttemptedValidation(false);
+      api.technicianDemoLogin(selectedCollaborator.id, verificationInput.trim())
+        .then(() => {
+          onSelectProfile({
+            role: 'colaborador', collaboratorId: selectedCollaborator.id,
+            name: selectedCollaborator.name, phone: selectedCollaborator.phone,
+            avatar: selectedCollaborator.avatar, specialtyTitle: selectedCollaborator.specialtyTitle,
+          });
+          setVerificationInput('');
+          onClose();
+        })
+        .catch((err: Error) => {
+          setHasAttemptedValidation(true);
+          setLoginError(err.message || 'No fue posible validar el técnico.');
+        })
+        .finally(() => setIsLoggingIn(false));
     }
   };
 
@@ -149,10 +169,10 @@ export const ProfileSelectModal: React.FC<ProfileSelectModalProps> = ({
             </div>
             <div>
               <h3 className="text-base sm:text-lg font-bold text-white leading-tight">
-                ¿Cómo deseas usar la App?
+                Acceso de técnicos
               </h3>
               <p className="text-xs text-stone-400">
-                Selecciona tu perfil para este celular o dispositivo
+                Selecciona un técnico registrado o registra uno nuevo
               </p>
             </div>
           </div>
@@ -176,63 +196,6 @@ export const ProfileSelectModal: React.FC<ProfileSelectModalProps> = ({
 
         {/* Content */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
-          {/* Main Role Selector: Soy Cliente vs Soy Técnico */}
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => setSelectedRole('cliente')}
-              className={`p-3.5 sm:p-4 rounded-2xl border-2 text-left transition cursor-pointer flex flex-col justify-between ${
-                selectedRole === 'cliente'
-                  ? 'border-amber-600 bg-amber-50/50 shadow-md ring-2 ring-amber-500/20'
-                  : 'border-stone-200 hover:border-stone-300 bg-white'
-              }`}
-            >
-              <div className="flex items-center justify-between mb-2">
-                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
-                  <User className="w-5 h-5" />
-                </div>
-                {selectedRole === 'cliente' && (
-                  <span className="w-5 h-5 rounded-full bg-amber-600 text-white flex items-center justify-center text-xs">
-                    <Check className="w-3 h-3" />
-                  </span>
-                )}
-              </div>
-              <div>
-                <div className="font-extrabold text-stone-900 text-sm">Soy Cliente</div>
-                <div className="text-[11px] text-stone-500 mt-0.5 leading-snug">
-                  Buscar servicios, contratar y chatear con técnicos.
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSelectedRole('colaborador')}
-              className={`p-3.5 sm:p-4 rounded-2xl border-2 text-left transition cursor-pointer flex flex-col justify-between ${
-                selectedRole === 'colaborador'
-                  ? 'border-amber-600 bg-amber-50/50 shadow-md ring-2 ring-amber-500/20'
-                  : 'border-stone-200 hover:border-stone-300 bg-white'
-              }`}
-            >
-              <div className="flex items-center justify-between mb-2">
-                <div className="w-9 h-9 rounded-xl bg-stone-900 text-amber-400 flex items-center justify-center">
-                  <HardHat className="w-5 h-5" />
-                </div>
-                {selectedRole === 'colaborador' && (
-                  <span className="w-5 h-5 rounded-full bg-amber-600 text-white flex items-center justify-center text-xs">
-                    <Check className="w-3 h-3" />
-                  </span>
-                )}
-              </div>
-              <div>
-                <div className="font-extrabold text-stone-900 text-sm">Soy Técnico</div>
-                <div className="text-[11px] text-stone-500 mt-0.5 leading-snug">
-                  Atender clientes, bandeja de mensajes y registro.
-                </div>
-              </div>
-            </button>
-          </div>
-
           {/* Configuration Area */}
           {selectedRole === 'cliente' ? (
             <div className="bg-stone-50 border border-stone-200 rounded-2xl p-4 space-y-3">
@@ -312,23 +275,25 @@ export const ProfileSelectModal: React.FC<ProfileSelectModalProps> = ({
                   </div>
 
                   {/* Collaborator selectable list */}
-                  <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1 divide-y divide-stone-100 border border-stone-200 rounded-2xl p-2 bg-stone-50/50">
+                  <div className="max-h-80 overflow-y-auto space-y-1.5 pr-1 divide-y divide-stone-100 border border-stone-200 rounded-2xl p-2 bg-stone-50/50">
                     {filteredColabs.map((colab) => {
                       const isSelected = selectedColabId === colab.id;
                       return (
                         <div
                           key={colab.id}
-                          onClick={() => {
-                            setSelectedColabId(colab.id);
-                            setVerificationInput('');
-                            setHasAttemptedValidation(false);
-                          }}
-                          className={`p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                            isSelected
-                              ? 'bg-amber-50/80 border-amber-500 ring-2 ring-amber-500/20'
-                              : 'bg-white border-stone-200 hover:border-stone-300'
+                          className={`p-2.5 rounded-xl border transition-all ${
+                            isSelected ? 'bg-amber-50/80 border-amber-500 ring-2 ring-amber-500/20' : 'bg-white border-stone-200 hover:border-stone-300'
                           }`}
                         >
+                          <div role="button" tabIndex={0} onKeyDown={(e) => { if(e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedColabId(colab.id); } }} onClick={() => {
+                            setSelectedColabId(colab.id);
+                            setVerificationInput('');
+                            setPasswordInput('');
+                            setLoginError(null);
+                            setHasAttemptedValidation(false);
+                          }}
+                          className="flex items-center justify-between gap-3 cursor-pointer"
+                          >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <img
                               src={colab.avatar}
@@ -361,23 +326,17 @@ export const ProfileSelectModal: React.FC<ProfileSelectModalProps> = ({
                               <div className="w-4 h-4 rounded-full border border-stone-300" />
                             )}
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* 2. VALIDATION OF IDENTITY BOX */}
-                  {selectedCollaborator && (
+                          </div>
+                  {/* 2. PERFIL DE DEMOSTRACIÓN: VALIDACIÓN POR TELÉFONO / CÉDULA */}
+                  {isSelected && colab.isDemo && (
                     <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-3">
                       <div className="flex items-center gap-2 text-stone-900">
                         <KeyRound className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span className="font-extrabold text-xs">
-                          2. Validación de Seguridad e Identidad:
-                        </span>
+                        <span className="font-extrabold text-xs">2. Validación (perfil de demostración):</span>
                       </div>
 
                       <p className="text-[11px] text-stone-600 leading-snug">
-                        Para activar este celular como <b>{selectedCollaborator.name}</b>, confirma tu número de teléfono celular registrado o tu Cédula (C.C.):
+                        Este es un perfil de <b>demostración</b> (no es una persona real). Para activarlo como <b>{colab.name}</b>, ingresa el teléfono registrado:
                       </p>
 
                       <div className="relative">
@@ -389,38 +348,90 @@ export const ProfileSelectModal: React.FC<ProfileSelectModalProps> = ({
                             setVerificationInput(e.target.value);
                             setHasAttemptedValidation(false);
                           }}
-                          placeholder="Ingresa teléfono registrado (ej. 312 458 9210) o Cédula..."
+                          placeholder="Ingresa el teléfono registrado"
                           className={`w-full bg-white border rounded-xl pl-9 pr-3 py-2 text-xs text-stone-900 focus:outline-none ${
-                            isIdentityVerified
-                              ? 'border-emerald-500 ring-2 ring-emerald-500/20'
-                              : hasAttemptedValidation && !isIdentityVerified
+                            hasAttemptedValidation && loginError
                               ? 'border-rose-400 ring-2 ring-rose-400/20'
                               : 'border-stone-300 focus:border-amber-500'
                           }`}
                         />
                       </div>
 
-                      {/* Validation Status message */}
-                      {isIdentityVerified ? (
-                        <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-[11px] flex items-center gap-2 font-bold animate-in fade-in duration-200">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                          <span>¡Identidad validada con éxito! Ya puedes activar tu perfil en este celular.</span>
+                      {loginError && <p role="alert" className="text-xs text-red-700">{loginError}</p>}
+                      <div className="text-[10px] text-stone-500">
+                        La validación se realizará en el servidor al pulsar «Validar y Activar».
+                      </div>
+                    </div>
+                  )}
                         </div>
-                      ) : hasAttemptedValidation ? (
+                      );
+                    })}
+                  </div>
+
+                  {/* 2. ACCESO DEL TÉCNICO */}
+                  {selectedCollaborator && !selectedCollaborator.isDemo && (
+                    <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-3">
+                      <div className="flex items-center gap-2 text-stone-900">
+                        <KeyRound className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span className="font-extrabold text-xs">2. Contraseña de acceso:</span>
+                      </div>
+
+                      {selectedCollaborator.hasPassword ? (
+                        <>
+                          <p className="text-[11px] text-stone-600 leading-snug">
+                            Para activar este celular como <b>{selectedCollaborator.name}</b>, escribe la contraseña que creaste al registrarte.
+                          </p>
+                          <div className="relative">
+                            <KeyRound className="w-4 h-4 text-stone-400 absolute left-3 top-2.5" />
+                            <input
+                              type={showPassword ? 'text' : 'password'}
+                              value={passwordInput}
+                              autoComplete="current-password"
+                              onChange={(e) => {
+                                setPasswordInput(e.target.value);
+                                setLoginError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSave();
+                                }
+                              }}
+                              placeholder="Tu contraseña"
+                              className={`w-full bg-white border rounded-xl pl-9 pr-10 py-2 text-xs text-stone-900 focus:outline-none ${
+                                loginError ? 'border-rose-400 ring-2 ring-rose-400/20' : 'border-stone-300 focus:border-amber-500'
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPassword(!showPassword)}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-stone-500 hover:text-stone-800 cursor-pointer"
+                              aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                            >
+                              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+                          {loginError ? (
+                            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[11px] flex items-start gap-2">
+                              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                              <span>{loginError}</span>
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-stone-500">
+                              ¿Olvidaste tu contraseña? Pide al administrador que la restablezca.
+                            </div>
+                          )}
+                        </>
+                      ) : (
                         <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[11px] flex items-start gap-2">
                           <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                          <div>
-                            <b>Los datos no coinciden:</b> El teléfono ingresado no corresponde con {selectedCollaborator.name}. Verifica el número o regístrate si eres un técnico nuevo.
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="text-[10px] text-stone-500 flex items-center justify-between">
-                          <span>Confirmación requerida para recibir chats de clientes.</span>
-                          <span className="font-mono text-stone-400">Reg: {selectedCollaborator.phone}</span>
+                          <span>Este perfil aún no tiene contraseña. Solicita al administrador que la restablezca para poder entrar.</span>
                         </div>
                       )}
                     </div>
                   )}
+
+
                 </div>
               )}
 
@@ -480,14 +491,25 @@ export const ProfileSelectModal: React.FC<ProfileSelectModalProps> = ({
             <button
               type="button"
               onClick={handleSave}
-              className={`px-6 py-2.5 font-extrabold text-xs rounded-xl shadow-md transition cursor-pointer active:scale-98 flex items-center gap-1.5 ${
-                isIdentityVerified
+              disabled={isLoggingIn || (selectedCollaborator?.isDemo === true && !verificationInput.trim())}
+              className={`px-6 py-2.5 font-extrabold text-xs rounded-xl shadow-md transition cursor-pointer active:scale-98 flex items-center gap-1.5 disabled:opacity-60 ${
+                selectedCollaborator?.isDemo
+                  ? verificationInput.trim()
+                    ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-amber-600/30'
+                    : 'bg-stone-800 hover:bg-stone-900 text-stone-200'
+                  : passwordInput
                   ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-amber-600/30'
                   : 'bg-stone-800 hover:bg-stone-900 text-stone-200'
               }`}
             >
               <Check className="w-4 h-4" />
-              <span>{isIdentityVerified ? 'Activar Perfil Verificado' : 'Validar y Activar'}</span>
+              <span>
+                {isLoggingIn
+                  ? 'Verificando...'
+                  : selectedCollaborator?.isDemo
+                  ? 'Validar y Activar'
+                  : 'Iniciar sesión'}
+              </span>
             </button>
           ) : (
             <button

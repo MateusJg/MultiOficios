@@ -1,0 +1,14 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const app=read('src/App.tsx'), api=read('server.ts'), panel=read('src/components/OpportunitiesPanel.tsx');
+assert.match(app,/handleStartUnifiedHire/);
+assert.match(app,/onHireCollaborator=\{handleStartUnifiedHire\}/);
+assert.doesNotMatch(app,/<HireModal/);
+assert.match(panel,/mo_hire_intent/);
+assert.match(api,/res\.status\(410\)/);
+assert.match(api,/res\.setHeader\('Cache-Control','no-store'\)/);
+assert.match(api,/status='Pendiente de pago'/);
+assert.match(api,/pago-final-simulado/);
+assert.match(api,/conversacion\/:technicianId/);
+console.log('Fase 1: comprobaciones estáticas correctas (no sustituyen pruebas funcionales).');

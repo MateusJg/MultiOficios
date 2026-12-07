@@ -109,39 +109,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             <span>Disponibles Hoy</span>
           </button>
 
-          {/* View Mode Switcher */}
-          <div className="flex items-center bg-stone-100 p-0.5 rounded-xl border border-stone-200">
-            <button
-              id="btn-view-split"
-              onClick={() => onViewModeChange('split')}
-              className={`p-1.5 rounded-lg transition cursor-pointer ${
-                viewMode === 'split' ? 'bg-white shadow-xs text-amber-600 font-bold' : 'text-stone-500 hover:text-stone-800'
-              }`}
-              title="Vista Dividida (Lista + Mapa)"
-            >
-              <Columns className="w-4 h-4" />
-            </button>
-            <button
-              id="btn-view-list"
-              onClick={() => onViewModeChange('list')}
-              className={`p-1.5 rounded-lg transition cursor-pointer ${
-                viewMode === 'list' ? 'bg-white shadow-xs text-amber-600 font-bold' : 'text-stone-500 hover:text-stone-800'
-              }`}
-              title="Solo Lista"
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-            <button
-              id="btn-view-map"
-              onClick={() => onViewModeChange('map')}
-              className={`p-1.5 rounded-lg transition cursor-pointer ${
-                viewMode === 'map' ? 'bg-white shadow-xs text-amber-600 font-bold' : 'text-stone-500 hover:text-stone-800'
-              }`}
-              title="Solo Mapa"
-            >
-              <MapIcon className="w-4 h-4" />
-            </button>
-          </div>
+          {/* El mapa se abre exclusivamente desde "Ver técnicos en el mapa". */}
 
         </div>
       </div>

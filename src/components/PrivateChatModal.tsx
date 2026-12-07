@@ -17,17 +17,29 @@ import {
   AlertCircle,
   Tag,
   Edit3,
-  Check
+  Check,
+  Clock,
+  Wrench,
+  Banknote,
+  ClipboardList,
+  Zap
 } from 'lucide-react';
-import { Collaborator, ChatMessage, ActiveUserProfile } from '../types';
+import { Collaborator, ChatMessage, ChatEstimate, ActiveUserProfile } from '../types';
+import {
+  CLIENT_QUICK_QUESTIONS,
+  TECH_QUICK_TEMPLATES,
+  estimateArrivalRange,
+  formatCop,
+  formatResponseTime,
+} from '../utils/chatHelpers';
 import { 
   subscribeToChatMessages, 
-  sendChatMessageToFirestore,
+  sendChatMessage,
   getClientAlias,
   getChatClientAlias,
   updateChatClientAlias,
   markChatAsRead
-} from '../services/firebase';
+} from '../services/sync';
 
 interface PrivateChatModalProps {
   collaborator: Collaborator;
@@ -35,6 +47,8 @@ interface PrivateChatModalProps {
   directChatId?: string;
   onClose: () => void;
   activeProfile?: ActiveUserProfile;
+  /** Abre la contratación con este técnico (se muestra junto a su estimado) */
+  onHire?: () => void;
 }
 
 export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
@@ -43,6 +57,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   directChatId,
   onClose,
   activeProfile,
+  onHire,
 }) => {
   const chatId = directChatId || (contractId ? `contract_${contractId}` : `colab_${collaborator.id}`);
   
@@ -62,6 +77,15 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   const [notificationBanner, setNotificationBanner] = useState<string | null>(null);
   const [permissionState, setPermissionState] = useState<string>('default');
   const [isSyncing, setIsSyncing] = useState<boolean>(true);
+
+  // Consultas rápidas, plantillas y tarjeta de estimado
+  const [inputWarning, setInputWarning] = useState<string | null>(null);
+  const [showEstimateForm, setShowEstimateForm] = useState<boolean>(false);
+  const [estEta, setEstEta] = useState<string>('');
+  const [estSolution, setEstSolution] = useState<string>('');
+  const [estCost, setEstCost] = useState<string>('');
+  const [estError, setEstError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // Client Alias State
   const clientParticipant = messages.slice().reverse().find((m) => m.senderRole === 'cliente')?.senderName || 'Cliente';
@@ -107,7 +131,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
     setIsEditingAlias(false);
   };
 
-  // Subscribe to real-time messages via BroadcastChannel, LocalStorage, and Google Cloud Firestore
+  // Subscribe to real-time messages (PostgreSQL + Server-Sent Events)
   useEffect(() => {
     setIsSyncing(true);
     // Mark as read immediately when user opens the chat
@@ -267,6 +291,14 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
     e.preventDefault();
     if (!inputMessage.trim()) return;
 
+    // Una plantilla con "__" sin completar no se envía
+    if (inputMessage.includes('__')) {
+      setInputWarning('Completa el valor donde dice "__" antes de enviar.');
+      inputRef.current?.focus();
+      return;
+    }
+    setInputWarning(null);
+
     const currentText = inputMessage.trim();
     const isSendingAsTechnician = chatRole === 'colaborador';
     
@@ -296,8 +328,8 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
     setMessages((prev) => [...prev, newMsg]);
     setInputMessage('');
 
-    // Broadcast to Firestore across all devices
-    await sendChatMessageToFirestore(chatId, newMsg);
+    // Persist on the server and notify every connected device
+    await safeSend(newMsg);
   };
 
   const handleAttachImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -324,9 +356,100 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
     };
 
     setMessages((prev) => [...prev, newMsg]);
-    await sendChatMessageToFirestore(chatId, newMsg);
+    await safeSend(newMsg);
     e.target.value = '';
   };
+
+
+  // Envía el mensaje; si el servidor lo rechaza (por ejemplo, sesión de técnico vencida) se avisa en pantalla
+  const safeSend = async (msg: ChatMessage) => {
+    try {
+      await sendChatMessage(chatId, msg);
+      setInputWarning(null);
+    } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+      setInputWarning((err as Error).message || 'No se pudo enviar el mensaje.');
+    }
+  };
+
+  // Crea y envía un mensaje al instante (consultas rápidas y tarjeta de estimado)
+  const sendQuickMessage = async (text: string, estimate?: ChatEstimate) => {
+    const isSendingAsTechnician = chatRole === 'colaborador';
+    const newMsg: ChatMessage = {
+      id: `msg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      chatId,
+      contractId: contractId || undefined,
+      collaboratorId: collaborator.id,
+      senderId: isSendingAsTechnician ? collaborator.id : 'cliente-user',
+      senderName: isSendingAsTechnician ? collaborator.name : (activeProfile?.name || 'Cliente'),
+      senderRole: chatRole,
+      text,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      createdAt: Date.now(),
+      isEncrypted: true,
+      estimate,
+    };
+    setMessages((prev) => [...prev, newMsg]);
+    await safeSend(newMsg);
+  };
+
+  // Una plantilla del técnico se copia en el cuadro y deja seleccionado el "__" para completarlo
+  const applyTemplate = (template: string) => {
+    setInputMessage(template);
+    setInputWarning(null);
+    setTimeout(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      const idx = template.indexOf('__');
+      if (idx >= 0) el.setSelectionRange(idx, idx + 2);
+    }, 0);
+  };
+
+  const handleSendEstimate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const eta = Math.round(Number(estEta));
+    const cost = Math.round(Number(estCost));
+    const solution = estSolution.trim();
+    const hasEta = estEta.trim() !== '' && Number.isFinite(eta) && eta >= 1 && eta <= 1440;
+    const hasCost = estCost.trim() !== '' && Number.isFinite(cost) && cost >= 0 && cost <= 50000000;
+
+    if (!hasEta && !solution && !hasCost) {
+      setEstError('Completa al menos un dato: tiempo de llegada, posible solución o costo aproximado.');
+      return;
+    }
+    if (estEta.trim() !== '' && !hasEta) {
+      setEstError('El tiempo de llegada debe estar entre 1 y 1440 minutos.');
+      return;
+    }
+    if (estCost.trim() !== '' && !hasCost) {
+      setEstError('El costo aproximado no es válido.');
+      return;
+    }
+
+    const estimate: ChatEstimate = {
+      etaMinutes: hasEta ? eta : undefined,
+      solution: solution || undefined,
+      costApprox: hasCost ? cost : undefined,
+    };
+    const lines = ['Estimado:'];
+    if (estimate.etaMinutes) lines.push(`• Llegada: ~${estimate.etaMinutes} min`);
+    if (estimate.solution) lines.push(`• Posible solución: ${estimate.solution}`);
+    if (estimate.costApprox !== undefined) {
+      lines.push(`• Costo aproximado: ${formatCop(estimate.costApprox)} COP (puede variar al revisar en sitio)`);
+    }
+
+    setShowEstimateForm(false);
+    setEstEta('');
+    setEstSolution('');
+    setEstCost('');
+    setEstError(null);
+    await sendQuickMessage(lines.join('\n'), estimate);
+  };
+
+  const arrivalRange = estimateArrivalRange(collaborator.distanceKm);
+  const stats = collaborator.responseStats;
+  const responseLabel = stats && stats.answered > 0 ? formatResponseTime(stats.medianFirstResponseMin) : '';
 
   // Direct SMS link (as secondary carrier fallback)
   const smsText = `Hola ${collaborator.name}, te contacto desde MultiOficios para una labor de ${collaborator.specialtyTitle}.`;
@@ -403,6 +526,15 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                 <div className="text-[11px] text-amber-400 font-semibold truncate max-w-[170px] sm:max-w-[220px]">
                   {collaborator.specialtyTitle}
                 </div>
+                {responseLabel && (
+                  <div
+                    className="text-[10px] text-emerald-300 flex items-center gap-1 mt-0.5"
+                    title={`Mediana de primera respuesta según ${stats?.answered} consulta(s) respondida(s)`}
+                  >
+                    <Zap className="w-3 h-3" />
+                    <span>Responde en {responseLabel}</span>
+                  </div>
+                )}
                 <div className="text-[10px] text-stone-400 flex items-center gap-1 mt-0.5 font-mono">
                   <Phone className="w-3 h-3 text-stone-400" />
                   <span>{collaborator.phone}</span>
@@ -563,6 +695,18 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
           </div>
         </div>
 
+        {/* Tiempo de llegada orientativo (solo vista de cliente) */}
+        {chatRole === 'cliente' && !isThisCollaborator && arrivalRange && (
+          <div className="bg-sky-50 border-b border-sky-200 px-3.5 py-2 flex items-center gap-2 text-[11px] text-sky-900">
+            <Clock className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+            <span>
+              A <strong>{collaborator.distanceKm.toFixed(1).replace('.', ',')} km</strong> de ti · llegada aproximada{' '}
+              <strong>{arrivalRange.min} a {arrivalRange.max} min</strong>{' '}
+              <span className="text-sky-700">(estimada por distancia; el técnico la confirma)</span>
+            </span>
+          </div>
+        )}
+
         {/* Pop-up Screen Notification Alert Banner */}
         {notificationBanner && (
           <div className="bg-amber-500 text-stone-950 px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-bold shadow-xs animate-in slide-in-from-top duration-300">
@@ -585,8 +729,8 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
           <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-[11px] text-emerald-950 flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
             <div>
-              <span className="font-bold">Chat Sincronizado en la Nube (Google Cloud): </span>
-              Los mensajes se transmiten en vivo entre teléfonos en tiempo real. Escribe aquí y el otro teléfono lo recibirá al instante.
+              <span className="font-bold">Chat en vivo con el servidor: </span>
+              Los mensajes llegan al instante al otro teléfono. Usa las consultas rápidas para preguntar el tiempo de llegada, la posible solución o el costo aproximado.
             </div>
           </div>
 
@@ -626,7 +770,46 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                       : 'bg-white text-stone-800 border border-stone-200 rounded-bl-xs'
                   }`}
                 >
-                  <p className="whitespace-pre-wrap">{msg.text}</p>
+                  {msg.estimate ? (
+                    <div className="bg-white text-stone-800 rounded-xl p-3 border border-amber-200 space-y-1.5 min-w-[220px]">
+                      <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-amber-700 uppercase tracking-wide">
+                        <ClipboardList className="w-3.5 h-3.5" />
+                        <span>Estimado del técnico</span>
+                      </div>
+                      {msg.estimate.etaMinutes ? (
+                        <div className="flex items-start gap-1.5">
+                          <Clock className="w-3.5 h-3.5 text-sky-600 mt-0.5 shrink-0" />
+                          <span>Llegada: <strong>~{msg.estimate.etaMinutes} min</strong></span>
+                        </div>
+                      ) : null}
+                      {msg.estimate.solution ? (
+                        <div className="flex items-start gap-1.5">
+                          <Wrench className="w-3.5 h-3.5 text-amber-600 mt-0.5 shrink-0" />
+                          <span>Posible solución: <strong>{msg.estimate.solution}</strong></span>
+                        </div>
+                      ) : null}
+                      {msg.estimate.costApprox !== undefined ? (
+                        <div className="flex items-start gap-1.5">
+                          <Banknote className="w-3.5 h-3.5 text-emerald-600 mt-0.5 shrink-0" />
+                          <span>Costo aproximado: <strong>{formatCop(msg.estimate.costApprox)} COP</strong></span>
+                        </div>
+                      ) : null}
+                      <div className="text-[10px] text-stone-500">
+                        Valor informativo: puede variar al revisar en sitio. El valor final se acuerda al contratar.
+                      </div>
+                      {onHire && chatRole === 'cliente' && !isMe && !contractId && (
+                        <button
+                          type="button"
+                          onClick={onHire}
+                          className="w-full mt-1 px-3 py-2 bg-stone-900 hover:bg-stone-800 text-amber-400 font-extrabold rounded-lg text-[11px] transition cursor-pointer active:scale-95"
+                        >
+                          Contratar a {collaborator.name.split(' ')[0]}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="whitespace-pre-wrap">{msg.text}</p>
+                  )}
                   <div
                     className={`flex items-center justify-end gap-1 mt-1 text-[10px] ${
                       isMe ? 'text-amber-200' : 'text-stone-400'
@@ -642,6 +825,124 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
 
           <div ref={messagesEndRef} />
         </div>
+
+        {/* Consultas rápidas del cliente */}
+        {chatRole === 'cliente' && !isThisCollaborator && (
+          <div className="px-3 pt-2.5 pb-1 bg-white border-t border-stone-200">
+            <div className="text-[10px] font-bold text-stone-500 mb-1.5">Consulta rápida (un toque):</div>
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {CLIENT_QUICK_QUESTIONS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => sendQuickMessage(q)}
+                  className="shrink-0 px-2.5 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-bold transition cursor-pointer active:scale-95 whitespace-nowrap"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Plantillas y estimado del técnico */}
+        {chatRole === 'colaborador' && (
+          <div className="px-3 pt-2.5 pb-1 bg-white border-t border-stone-200">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[10px] font-bold text-stone-500">Respuestas rápidas:</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEstimateForm(!showEstimateForm);
+                  setEstError(null);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 text-amber-400 text-[11px] font-extrabold transition cursor-pointer active:scale-95"
+              >
+                <ClipboardList className="w-3 h-3" />
+                <span>{showEstimateForm ? 'Cerrar estimado' : 'Enviar estimado'}</span>
+              </button>
+            </div>
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {TECH_QUICK_TEMPLATES.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => applyTemplate(t)}
+                  className="shrink-0 px-2.5 py-1.5 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 text-[11px] font-bold transition cursor-pointer active:scale-95 whitespace-nowrap"
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {chatRole === 'colaborador' && showEstimateForm && (
+          <form onSubmit={handleSendEstimate} className="px-3 py-3 bg-amber-50 border-t border-amber-200 space-y-2 text-xs">
+            <div className="font-extrabold text-amber-900 flex items-center gap-1.5">
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Estimado para el cliente (informativo, no vinculante)</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold text-stone-600">Llegada (minutos)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  inputMode="numeric"
+                  value={estEta}
+                  onChange={(e) => setEstEta(e.target.value)}
+                  placeholder="Ej: 30"
+                  className="w-full bg-white border border-amber-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold text-stone-600">Costo aproximado (COP)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={50000000}
+                  inputMode="numeric"
+                  value={estCost}
+                  onChange={(e) => setEstCost(e.target.value)}
+                  placeholder="Ej: 120000"
+                  className="w-full bg-white border border-amber-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
+                />
+              </label>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-[10px] font-bold text-stone-600">Posible solución</span>
+              <input
+                type="text"
+                maxLength={300}
+                value={estSolution}
+                onChange={(e) => setEstSolution(e.target.value)}
+                placeholder="Ej: Cambiar el sello de la llave y revisar la presión"
+                className="w-full bg-white border border-amber-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
+              />
+            </label>
+            {estError && (
+              <div className="text-[11px] text-rose-700 font-bold flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{estError}</span>
+              </div>
+            )}
+            <button
+              type="submit"
+              className="w-full px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white font-extrabold rounded-lg text-xs transition cursor-pointer active:scale-95"
+            >
+              Enviar estimado al cliente
+            </button>
+          </form>
+        )}
+
+        {inputWarning && (
+          <div className="px-3 py-1.5 bg-rose-50 border-t border-rose-200 text-[11px] text-rose-700 font-bold flex items-center gap-1">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{inputWarning}</span>
+          </div>
+        )}
 
         {/* Message Input Bar */}
         <form onSubmit={handleSendMessage} className="p-3 bg-white border-t border-stone-200 flex items-center gap-2">
@@ -663,8 +964,12 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
 
           <input
             type="text"
+            ref={inputRef}
             value={inputMessage}
-            onChange={(e) => setInputMessage(e.target.value)}
+            onChange={(e) => {
+              setInputMessage(e.target.value);
+              if (inputWarning) setInputWarning(null);
+            }}
             placeholder={
               chatRole === 'colaborador'
                 ? `Responder como ${collaborator.name} (Técnico)...`

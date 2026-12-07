@@ -8,9 +8,11 @@ import {
   Clock, 
   Shield, 
   Sparkles,
-  MessageSquare
+  MessageSquare,
+  Zap
 } from 'lucide-react';
 import { Collaborator } from '../types';
+import { formatResponseTime } from '../utils/chatHelpers';
 
 interface CollaboratorCardProps {
   collaborator: Collaborator;
@@ -90,6 +92,29 @@ export const CollaboratorCard: React.FC<CollaboratorCardProps> = ({
             <span className="font-bold text-stone-700">{collaborator.distanceKm} km</span>
             <span>({collaborator.location.neighborhood})</span>
           </div>
+
+          {/* Etiquetas: técnico de demostración y tiempo de respuesta */}
+          {(collaborator.isDemo || (collaborator.responseStats && collaborator.responseStats.answered > 0)) && (
+            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+              {collaborator.isDemo && (
+                <span
+                  className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide bg-stone-100 text-stone-600 border border-stone-300"
+                  title="Perfil de ejemplo: no es una persona real"
+                >
+                  DEMOSTRACIÓN
+                </span>
+              )}
+              {collaborator.responseStats && collaborator.responseStats.answered > 0 && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                  title={`Mediana de primera respuesta según ${collaborator.responseStats.answered} consulta(s) respondida(s)`}
+                >
+                  <Zap className="w-3 h-3" />
+                  Responde en {formatResponseTime(collaborator.responseStats.medianFirstResponseMin)}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -152,7 +177,7 @@ export const CollaboratorCard: React.FC<CollaboratorCardProps> = ({
               onStartChat();
             }}
             className="p-2.5 rounded-xl border border-stone-200 text-stone-700 hover:bg-stone-50 hover:text-stone-900 transition cursor-pointer"
-            title="Chat Privado Cifrado"
+            title="Chat privado"
           >
             <MessageSquare className="w-4 h-4" />
           </button>

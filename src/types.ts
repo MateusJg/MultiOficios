@@ -77,6 +77,12 @@ export interface Collaborator {
     arlPlanillaUploaded: boolean;
     technicalDegreeUploaded: boolean;
   };
+  /** Técnico de ejemplo (datos de demostración, no es una persona real) */
+  isDemo?: boolean;
+  /** Lo calcula el servidor al listar; no se guarda */
+  responseStats?: ResponseStats;
+  /** Indica si el técnico tiene contraseña de acceso (la contraseña nunca se envía al navegador) */
+  hasPassword?: boolean;
 }
 
 export interface WorkContract {
@@ -100,13 +106,14 @@ export interface WorkContract {
   location: LocationCoordinates;
   scheduledDate: string;
   scheduledTime: string;
-  paymentMethod: 'pse' | 'tarjeta' | 'billetera';
+  paymentMethod: 'pse' | 'tarjeta' | 'billetera' | 'breb';
+  paymentTiming?: 'final' | 'advance';
   paymentTransactionId?: string;
   paymentReceiptAmount?: number;
   collaboratorDailyRate?: number;
   collaboratorHourlyRate?: number;
   isSample?: boolean;
-  escrowStatus: 'fondos_retenidos' | 'liberado_al_colaborador' | 'en_disputa' | 'reembolsado';
+  escrowStatus: 'fondos_retenidos' | 'liberado_al_colaborador' | 'en_disputa' | 'reembolsado' | 'pendiente_pago' | 'pagado_simulado';
   createdAt: string;
   progressUpdates: {
     timestamp: string;
@@ -119,6 +126,21 @@ export interface WorkContract {
     feedback: string;
     date: string;
   };
+}
+
+/** Tarjeta de estimado que el técnico envía por el chat (informativa, no vinculante) */
+export interface ChatEstimate {
+  etaMinutes?: number;
+  solution?: string;
+  costApprox?: number;
+}
+
+/** Tiempo de respuesta del técnico, calculado por el servidor a partir del chat */
+export interface ResponseStats {
+  /** Mediana, en minutos, entre el primer mensaje del cliente y la primera respuesta del técnico */
+  medianFirstResponseMin: number;
+  answered: number;
+  total: number;
 }
 
 export interface ChatMessage {
@@ -134,6 +156,7 @@ export interface ChatMessage {
   timestamp: string;
   imageUrl?: string;
   clientAlias?: string;
+  estimate?: ChatEstimate;
   isEncrypted: boolean;
   createdAt?: number;
 }

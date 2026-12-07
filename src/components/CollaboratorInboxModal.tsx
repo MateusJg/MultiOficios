@@ -16,7 +16,7 @@ import {
   ChatSummary, 
   markChatAsRead, 
   isChatUnreadForTechnician 
-} from '../services/firebase';
+} from '../services/sync';
 
 interface CollaboratorInboxModalProps {
   activeProfile: ActiveUserProfile;
@@ -215,7 +215,7 @@ export const CollaboratorInboxModal: React.FC<CollaboratorInboxModalProps> = ({
         <div className="p-4 bg-stone-50 border-t border-stone-200 flex items-center justify-between">
           <div className="text-xs text-stone-500 flex items-center gap-1">
             <Radio className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
-            <span>Sincronización automática con Firestore</span>
+            <span>Sincronización en tiempo real con el servidor</span>
           </div>
           <button
             type="button"

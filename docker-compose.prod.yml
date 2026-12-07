@@ -1,0 +1,91 @@
+# =============================================================================
+# MultiOficios - Docker Compose para PRODUCCIÓN (VPS de Hostinger)
+#
+#   cp .env.example .env      # y completa los valores
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Solo Caddy publica puertos (80 y 443). Caddy obtiene y renueva el certificado
+# HTTPS automáticamente. La base de datos y el backend NO son accesibles desde
+# Internet: solo se comunican por la red interna de Docker.
+# =============================================================================
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: multioficios_caddy
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # tu-dominio.com  -> HTTPS automático
+      # :80             -> solo HTTP (pruebas por IP, sin dominio)
+      - DOMAIN=${DOMAIN:?Define DOMAIN en el archivo .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+    networks:
+      - multioficios_network
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: multioficios_frontend
+    restart: always
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - multioficios_network
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: multioficios_backend
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - NODE_ENV=production
+      - PORT=5000
+      - DATABASE_URL=postgres://${POSTGRES_USER:-multioficios}:${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}@db:5432/${POSTGRES_DB:-multioficios}
+      - ADMIN_MASTER_PASSWORD=${ADMIN_MASTER_PASSWORD:?Define ADMIN_MASTER_PASSWORD en .env}
+      - ESCROW_SIGNING_SECRET=${ESCROW_SIGNING_SECRET:?Define ESCROW_SIGNING_SECRET en .env}
+      - CORS_ORIGINS=${PUBLIC_URL:?Define PUBLIC_URL en .env (ej. https://tu-dominio.com)}
+      - TRUST_PROXY=2   # Caddy + Nginx delante del backend
+      - ENABLE_DEMO_LOGIN=${ENABLE_DEMO_LOGIN:-false} # Solo pruebas; desactivar al finalizar
+      - CLIENT_ID_PEPPER=${CLIENT_ID_PEPPER:-} # Mantener fijo si se usa identidad revisada
+    networks:
+      - multioficios_network
+
+  db:
+    image: postgres:16-alpine
+    container_name: multioficios_db
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-multioficios}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${POSTGRES_DB:-multioficios}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-multioficios} -d ${POSTGRES_DB:-multioficios}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - multioficios_network
+
+networks:
+  multioficios_network:
+    driver: bridge
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

@@ -24,6 +24,9 @@ import {
   ChevronRight,
   ExternalLink,
   Camera,
+  Lock,
+  Eye,
+  EyeOff,
   HardHat
 } from 'lucide-react';
 import { Collaborator, LocationCoordinates } from '../types';
@@ -39,7 +42,8 @@ interface ServiceItem {
 
 interface CollaboratorPortalModalProps {
   onClose: () => void;
-  onRegisterCollaborator: (newColab: Partial<Collaborator>) => void;
+  /** Envía el registro (con la contraseña) al servidor y devuelve si se aceptó o el motivo del rechazo */
+  onRegisterCollaborator: (newColab: Partial<Collaborator>, password: string) => Promise<{ ok: boolean; error?: string }>;
   onOpenAdminPanel?: () => void;
   onOpenProfileLogin?: () => void;
   userLocation: LocationCoordinates;
@@ -140,6 +144,21 @@ export const CollaboratorPortalModal: React.FC<CollaboratorPortalModalProps> = (
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [applicationId, setApplicationId] = useState('');
 
+  // Contraseña de acceso del técnico
+  const [password, setPassword] = useState('');
+  const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const passwordProblem = (value: string): string | null => {
+    if (value.length < 8) return 'La contraseña debe tener al menos 8 caracteres.';
+    if (value.length > 72) return 'La contraseña no puede superar los 72 caracteres.';
+    if (!/[A-Za-z\u00C0-\u017F]/.test(value)) return 'La contraseña debe incluir al menos una letra.';
+    if (!/[0-9]/.test(value)) return 'La contraseña debe incluir al menos un número.';
+    return null;
+  };
+
   const toggleServiceActive = (id: string) => {
     setServicesRelation((prev) =>
       prev.map((s) => (s.id === id ? { ...s, active: !s.active } : s))
@@ -181,6 +200,15 @@ export const CollaboratorPortalModal: React.FC<CollaboratorPortalModalProps> = (
         alert('Por favor ingresa el correo electrónico.');
         return;
       }
+      const problem = passwordProblem(password);
+      if (problem) {
+        alert(problem);
+        return;
+      }
+      if (password !== passwordConfirm) {
+        alert('Las dos contraseñas no coinciden. Escríbelas de nuevo.');
+        return;
+      }
     } else if (currentStep === 2) {
       if (!category) {
         alert('Por favor selecciona el oficio principal.');
@@ -198,15 +226,23 @@ export const CollaboratorPortalModal: React.FC<CollaboratorPortalModalProps> = (
     setCurrentStep(currentStep + 1);
   };
 
-  const handleSubmitApplication = (e: React.FormEvent) => {
+  const handleSubmitApplication = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    const problem = passwordProblem(password);
+    if (problem || password !== passwordConfirm) {
+      setSubmitError(problem || 'Las dos contraseñas no coinciden.');
+      setCurrentStep(1);
+      return;
+    }
     if (!acceptTerms) {
       alert('Debes aceptar la declaración juramentada para enviar tu solicitud.');
       return;
     }
 
     const generatedId = `VINC-${Math.floor(1000 + Math.random() * 9000)}`;
-    setApplicationId(generatedId);
+    setSubmitError(null);
+    setIsSubmitting(true);
 
     const activeServices = servicesRelation.filter((s) => s.active);
     const parsedDaily = typeof dailyRate === 'number' && dailyRate > 0 ? dailyRate : 120000;
@@ -214,7 +250,7 @@ export const CollaboratorPortalModal: React.FC<CollaboratorPortalModalProps> = (
     const parsedExp = typeof yearsExperience === 'number' && yearsExperience > 0 ? yearsExperience : 1;
 
     // Register with PENDIENTE DE APROBACION status
-    onRegisterCollaborator({
+    const result = await onRegisterCollaborator({
       name: name.trim() || 'Colaborador Postulante',
       avatar: avatar || 'https://images.unsplash.com/photo-1540569014015-19a7be504e3a?w=300&auto=format&fit=crop&q=80',
       documentIdNumber: documentId.trim() || 'Pendiente',
@@ -254,8 +290,20 @@ export const CollaboratorPortalModal: React.FC<CollaboratorPortalModalProps> = (
         'En Auditoría',
         activeServices.length > 0 ? `${activeServices.length} servicios` : 'Tarifa Jornal',
       ],
-    });
+    }, password);
 
+    setIsSubmitting(false);
+    if (!result.ok) {
+      const message = result.error || 'No se pudo completar el registro. Intenta de nuevo.';
+      setSubmitError(message);
+      // Si el problema es la contraseña, se vuelve al paso donde se escribe
+      if (/contraseña/i.test(message)) setCurrentStep(1);
+      return;
+    }
+
+    setApplicationId(generatedId);
+    setPassword('');
+    setPasswordConfirm('');
     setIsSubmitted(true);
   };
 
@@ -575,6 +623,61 @@ export const CollaboratorPortalModal: React.FC<CollaboratorPortalModalProps> = (
                       placeholder="Ej. correo@ejemplo.com"
                       className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-900 focus:bg-white focus:border-amber-500 focus:outline-none"
                     />
+                  </div>
+
+                  <div className="sm:col-span-2 p-3.5 bg-amber-50/60 border border-amber-200 rounded-2xl space-y-3">
+                    <div className="text-xs font-extrabold text-amber-900 flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Contraseña de acceso a tu perfil de técnico</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-stone-700 mb-1">Contraseña:</label>
+                        <div className="relative">
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            autoComplete="new-password"
+                            minLength={8}
+                            maxLength={72}
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="Mínimo 8 caracteres"
+                            className="w-full p-2.5 pr-10 bg-white border border-stone-200 rounded-xl text-xs text-stone-900 focus:border-amber-500 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword(!showPassword)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-stone-500 hover:text-stone-800 cursor-pointer"
+                            aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                          >
+                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-stone-700 mb-1">Confirmar contraseña:</label>
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          autoComplete="new-password"
+                          value={passwordConfirm}
+                          onChange={(e) => setPasswordConfirm(e.target.value)}
+                          placeholder="Repite la contraseña"
+                          className="w-full p-2.5 bg-white border border-stone-200 rounded-xl text-xs text-stone-900 focus:border-amber-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    {password && passwordProblem(password) ? (
+                      <div className="text-[11px] text-rose-700 font-bold">{passwordProblem(password)}</div>
+                    ) : passwordConfirm && password !== passwordConfirm ? (
+                      <div className="text-[11px] text-rose-700 font-bold">Las dos contraseñas no coinciden.</div>
+                    ) : (
+                      <div className="text-[11px] text-stone-600">
+                        De 8 a 72 caracteres, con al menos una letra y un número. La necesitarás para entrar a tu perfil, responder
+                        clientes y actualizar tus obras. Guárdala en un lugar seguro: nadie, ni el administrador, puede verla.
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -973,6 +1076,13 @@ export const CollaboratorPortalModal: React.FC<CollaboratorPortalModalProps> = (
               </div>
             )}
 
+            {submitError && (
+              <div className="mx-4 sm:mx-5 mb-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-bold flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{submitError}</span>
+              </div>
+            )}
+
             {/* Footer Navigation Buttons */}
             <div className="bg-stone-50 p-4 sm:p-5 border-t border-stone-200 flex items-center justify-between gap-3">
               <div>
@@ -1008,10 +1118,11 @@ export const CollaboratorPortalModal: React.FC<CollaboratorPortalModalProps> = (
                 ) : (
                   <button
                     type="submit"
-                    className="px-6 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs flex items-center gap-2 shadow-md shadow-amber-600/30 transition cursor-pointer"
+                    disabled={isSubmitting}
+                    className="px-6 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-black text-xs flex items-center gap-2 shadow-md shadow-amber-600/30 transition cursor-pointer"
                   >
                     <Save className="w-4 h-4 text-white" />
-                    <span>Enviar para Revisión del Administrador</span>
+                    <span>{isSubmitting ? 'Enviando...' : 'Enviar para Revisión del Administrador'}</span>
                   </button>
                 )}
               </div>

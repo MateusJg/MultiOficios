@@ -24,12 +24,8 @@ export function usePWAInstall() {
   const [isInAppBrowser, setIsInAppBrowser] = useState(false);
   const [isInsideIframe, setIsInsideIframe] = useState(false);
 
-  // Direct standalone URL for MultiOficios
-  const directAppUrl = typeof window !== 'undefined'
-    ? (window.location.origin.includes('ais-')
-        ? 'https://ais-pre-oklo5564gsvng6nawjuvqd-576261061267.us-east1.run.app'
-        : window.location.href)
-    : 'https://ais-pre-oklo5564gsvng6nawjuvqd-576261061267.us-east1.run.app';
+  // Enlaces y QR apuntan siempre al dominio público, nunca al entorno de vista previa.
+  const directAppUrl = 'https://multioficios.tech/';
 
   useEffect(() => {
     // Detect standalone mode (already running as installed PWA)

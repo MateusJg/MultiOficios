@@ -12,7 +12,7 @@ import {
   Clock, 
   DollarSign,
   User,
-  MessageSquare
+  MessageSquare, Menu, Map, Download
 } from 'lucide-react';
 import { LocationCoordinates, NotificationItem, WorkContract, ActiveUserProfile } from '../types';
 import { Database, CheckCircle2 as CheckIcon } from 'lucide-react';
@@ -24,8 +24,10 @@ interface HeaderProps {
   onOpenContractsClick: () => void;
   onOpenColaboratorPortalClick: () => void;
   onOpenAdminClick: () => void;
+  onOpenMapClick: () => void;
   onOpenDockerDocsClick?: () => void;
   onOpenProfileModal?: () => void;
+  onSelectClientMode?: () => void;
   onOpenInboxModal?: () => void;
   activeProfile?: ActiveUserProfile;
   isAdminAuthenticated?: boolean;
@@ -33,7 +35,7 @@ interface HeaderProps {
   notifications: NotificationItem[];
   onMarkNotificationAsRead: (id: string) => void;
   onSelectContractFromNotification: (contractId?: string) => void;
-  isFirebaseConnected?: boolean;
+  isDatabaseConnected?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -42,7 +44,9 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenContractsClick,
   onOpenColaboratorPortalClick,
   onOpenAdminClick,
+  onOpenMapClick,
   onOpenProfileModal,
+  onSelectClientMode,
   onOpenInboxModal,
   activeProfile = { role: 'cliente', name: 'Cliente' },
   isAdminAuthenticated = false,
@@ -50,127 +54,77 @@ export const Header: React.FC<HeaderProps> = ({
   notifications,
   onMarkNotificationAsRead,
   onSelectContractFromNotification,
-  isFirebaseConnected = false,
+  isDatabaseConnected = false,
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-stone-200 shadow-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-20 gap-2 sm:gap-4">
+        <div className="flex items-center justify-between min-h-[4.5rem] py-2 gap-x-2 sm:gap-x-4 gap-y-2">
           
           {/* Logo & Brand */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-amber-600 to-amber-500 flex items-center justify-center text-white shadow-md shadow-amber-500/20">
               <HardHat className="w-6 h-6" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xl sm:text-2xl font-black tracking-tight text-stone-900">
+                <span className="text-lg sm:text-2xl font-black tracking-tight text-stone-900">
                   Multi<span className="text-amber-600">Oficios</span>
                 </span>
                 <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 uppercase tracking-wider">
                   BOGOTÁ D.C.
                 </span>
               </div>
-              <p className="text-[11px] sm:text-xs text-stone-500 font-medium hidden sm:block">
+              <p className="text-[11px] sm:text-xs text-stone-500 font-medium hidden 2xl:block">
                 Plataforma de Técnicos y Operarios de Oficios Varios con Geolocalización
               </p>
             </div>
           </div>
 
-          {/* Location Chip Selector (Exact match to screenshot) */}
-          <div className="hidden lg:flex items-center bg-stone-50 hover:bg-stone-100/80 border border-stone-200 rounded-full px-3.5 py-1.5 transition-colors max-w-sm">
-            <div className="w-2 h-2 rounded-full bg-emerald-500 mr-2 shrink-0 animate-pulse" />
-            <MapPin className="w-4 h-4 text-amber-600 mr-1.5 shrink-0" />
-            <div className="text-xs truncate mr-2">
-              <span className="text-stone-400 font-normal">Obra en Bogotá: </span>
-              <span className="font-semibold text-stone-800">{userLocation.neighborhood}</span>
-            </div>
-            <button
-              id="btn-change-location"
-              onClick={onChangeLocationClick}
-              className="text-xs font-bold text-amber-600 hover:text-amber-700 underline underline-offset-2 ml-auto shrink-0 cursor-pointer"
-            >
-              Cambiar
-            </button>
-          </div>
-
+          <button type="button" className="xl:hidden p-2.5 rounded-xl border border-stone-200" aria-label={mobileMenuOpen ? 'Cerrar menú' : 'Abrir menú'} aria-expanded={mobileMenuOpen} aria-controls="mf-mobile-menu" onClick={() => setMobileMenuOpen(v => !v)}>{mobileMenuOpen ? <X className="w-6 h-6"/> : <Menu className="w-6 h-6"/>}</button>
           {/* Action Navigation Buttons */}
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="hidden xl:flex flex-wrap items-center justify-end gap-2 sm:gap-2.5 ml-auto">
             {/* Mobile Location button */}
             <button
               onClick={onChangeLocationClick}
-              className="lg:hidden p-2 rounded-lg text-stone-600 hover:bg-stone-100 cursor-pointer"
+              className="xl:hidden p-2 rounded-lg text-stone-600 hover:bg-stone-100 cursor-pointer"
               title="Cambiar Ubicación"
             >
               <MapPin className="w-5 h-5 text-amber-600" />
             </button>
 
-            {/* Cloud Firestore Status Badge */}
+            {/* Database connection status badge */}
             <div 
               className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border ${
-                isFirebaseConnected 
+                isDatabaseConnected 
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
                   : 'bg-stone-50 text-stone-500 border-stone-200'
               }`}
-              title={isFirebaseConnected ? "Conectado a Google Cloud Firestore (Datos persistentes en tiempo real)" : "Conectando a Firestore..."}
+              title={isDatabaseConnected ? "Base de datos conectada (datos persistentes en tiempo real)" : "Conectando con el servidor..."}
             >
-              <div className={`w-2 h-2 rounded-full ${isFirebaseConnected ? 'bg-emerald-500 animate-pulse' : 'bg-stone-400'}`} />
+              <div className={`w-2 h-2 rounded-full ${isDatabaseConnected ? 'bg-emerald-500 animate-pulse' : 'bg-stone-400'}`} />
               <Database className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">
-                {isFirebaseConnected ? 'Firestore Conectado' : 'Conectando DB'}
+              <span className="hidden 2xl:inline">
+                {isDatabaseConnected ? 'Base de datos conectada' : 'Conectando DB'}
               </span>
             </div>
 
-            {/* Profile Mode Switcher (Cliente / Técnico) */}
-            {activeProfile.role === 'colaborador' ? (
-              <div className="flex items-center gap-1.5">
-                <button
-                  id="btn-active-profile"
-                  onClick={onOpenProfileModal}
-                  className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-900 text-white hover:bg-stone-800 border border-amber-500/50 shadow-xs transition cursor-pointer text-xs"
-                  title="Cambiar perfil o rol de la app"
-                >
-                  <div className="relative shrink-0">
-                    <HardHat className="w-3.5 h-3.5 text-amber-400" />
-                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-500" />
-                  </div>
-                  <div className="text-left">
-                    <div className="font-bold text-[11px] sm:text-xs leading-tight text-white truncate max-w-[90px] sm:max-w-[140px]">
-                      {activeProfile.name}
-                    </div>
-                    <div className="text-[9px] text-amber-400 font-bold leading-tight flex items-center gap-1">
-                      <span>Técnico</span>
-                      <span className="text-stone-400">• Cambiar</span>
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  id="btn-collaborator-inbox"
-                  onClick={onOpenInboxModal}
-                  className="p-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold transition cursor-pointer shadow-xs flex items-center gap-1"
-                  title="Bandeja de Mensajes de Clientes en Tiempo Real"
-                >
-                  <MessageSquare className="w-4 h-4 text-stone-950" />
-                  <span className="hidden md:inline text-xs font-black">Chats</span>
-                </button>
-              </div>
-            ) : (
-              <button
-                id="btn-active-profile"
-                onClick={onOpenProfileModal}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200/80 text-stone-700 text-xs font-semibold border border-stone-200 transition cursor-pointer"
-                title="Cambiar a Modo Técnico o Identificarse"
-              >
-                <User className="w-3.5 h-3.5 text-amber-600" />
-                <span className="hidden sm:inline">Modo Cliente</span>
-                <span className="sm:hidden">Cliente</span>
+            {/* Dos modos visibles; el modo activo se resalta */}
+            <div role="group" aria-label="Seleccionar modo de uso" className="inline-flex items-center gap-1 rounded-xl border border-blue-100 bg-blue-50 p-1">
+              <button type="button" onClick={onSelectClientMode} aria-pressed={activeProfile.role === 'cliente'}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${activeProfile.role === 'cliente' ? 'bg-blue-600 text-white shadow-sm' : 'text-blue-900 hover:bg-white'}`}>
+                <User className="w-4 h-4" /> Modo Cliente
               </button>
-            )}
+              <button type="button" onClick={onOpenProfileModal} aria-pressed={activeProfile.role === 'colaborador'}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${activeProfile.role === 'colaborador' ? 'bg-orange-500 text-white shadow-sm' : 'text-blue-900 hover:bg-white'}`}>
+                <HardHat className="w-4 h-4" /> Modo Técnico
+              </button>
+            </div>
+            {activeProfile.role === 'colaborador' && <button id="btn-collaborator-inbox" onClick={onOpenInboxModal} className="rounded-xl bg-amber-500 p-2 text-stone-950" title="Mensajes"><MessageSquare className="w-4 h-4" /></button>}
 
             {/* PWA Install Button */}
             <PWAInstallButton variant="header" />
@@ -187,7 +141,7 @@ export const Header: React.FC<HeaderProps> = ({
               ) : (
                 <Lock className="w-3.5 h-3.5 text-stone-500" />
               )}
-              <span className="hidden sm:inline">Admin Web</span>
+              <span className="hidden xl:inline">Admin Web</span>
             </button>
 
             {/* Notifications Dropdown */}
@@ -272,8 +226,8 @@ export const Header: React.FC<HeaderProps> = ({
               className="relative inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-bold text-stone-800 bg-white hover:bg-stone-100 border border-stone-300 rounded-xl shadow-xs transition cursor-pointer"
             >
               <Briefcase className="w-4 h-4 text-amber-600" />
-              <span className="hidden sm:inline">Historial de obras</span>
-              <span className="sm:hidden">Obras</span>
+              <span className="hidden 2xl:inline">Historial de obras</span>
+              <span className="2xl:hidden">Obras</span>
               {activeContractsCount > 0 && (
                 <span className="bg-amber-500 text-white font-extrabold text-[11px] px-1.5 py-0.2 rounded-full">
                   {activeContractsCount}
@@ -283,6 +237,19 @@ export const Header: React.FC<HeaderProps> = ({
 
           </div>
         </div>
+        {mobileMenuOpen && <nav id="mf-mobile-menu" aria-label="Menú móvil" className="xl:hidden border-t border-stone-200 py-3 grid grid-cols-1 gap-1 bg-white">
+          <button type="button" className="text-left px-4 py-3 rounded-xl hover:bg-blue-50 font-semibold flex gap-3 items-center" onClick={() => {onOpenMapClick();setMobileMenuOpen(false)}}><Map className="w-5 h-5"/> Ver técnicos en el mapa</button>
+          <button type="button" className="text-left px-4 py-3 rounded-xl hover:bg-blue-50 font-semibold flex gap-3 items-center" onClick={() => {onChangeLocationClick();setMobileMenuOpen(false)}}><MapPin className="w-5 h-5"/> Cambiar ubicación</button>
+          <div className="grid grid-cols-2 gap-2 px-3 py-2" role="group" aria-label="Seleccionar modo de uso">
+            <button type="button" aria-pressed={activeProfile.role === 'cliente'} onClick={() => {onSelectClientMode?.();setMobileMenuOpen(false)}} className={`rounded-xl px-2 py-3 font-bold text-sm ${activeProfile.role === 'cliente' ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-900'}`}>Modo Cliente</button>
+            <button type="button" aria-pressed={activeProfile.role === 'colaborador'} onClick={() => {onOpenProfileModal?.();setMobileMenuOpen(false)}} className={`rounded-xl px-2 py-3 font-bold text-sm ${activeProfile.role === 'colaborador' ? 'bg-orange-500 text-white' : 'bg-blue-50 text-blue-900'}`}>Modo Técnico</button>
+          </div>
+          {activeProfile.role === 'colaborador' && <button type="button" className="text-left px-4 py-3 rounded-xl hover:bg-blue-50 font-semibold flex gap-3 items-center" onClick={() => {onOpenInboxModal?.();setMobileMenuOpen(false)}}><MessageSquare className="w-5 h-5"/> Mis mensajes</button>}
+          <button type="button" className="text-left px-4 py-3 rounded-xl hover:bg-blue-50 font-semibold flex gap-3 items-center" onClick={() => {onOpenContractsClick();setMobileMenuOpen(false)}}><Briefcase className="w-5 h-5"/> Historial de obras</button>
+          <button type="button" className="text-left px-4 py-3 rounded-xl hover:bg-blue-50 font-semibold flex gap-3 items-center" onClick={() => {onOpenColaboratorPortalClick();setMobileMenuOpen(false)}}><HardHat className="w-5 h-5"/> Registro de técnicos</button>
+          <button type="button" className="text-left px-4 py-3 rounded-xl hover:bg-blue-50 font-semibold flex gap-3 items-center" onClick={() => {onOpenAdminClick();setMobileMenuOpen(false)}}><Lock className="w-5 h-5"/> Admin Web</button>
+          <div className="px-3 py-2 flex items-center gap-2"><Download className="w-5 h-5"/><span className="text-sm font-semibold">Instalar aplicación:</span><PWAInstallButton variant="header" /></div>
+        </nav>}
       </div>
     </header>
   );

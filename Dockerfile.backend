@@ -7,14 +7,18 @@ RUN npm install --include=dev --legacy-peer-deps
 
 COPY . .
 
-EXPOSE 5000
+# El backend corre sin privilegios de administrador
+RUN chown -R node:node /app
+USER node
 
-VOLUME ["/app/datos"]
+EXPOSE 5000
 
 ENV PORT=5000
 ENV NODE_ENV=production
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3 \
-  CMD wget -q --spider http://localhost:5000/api/health || exit 1
+# 127.0.0.1 (no "localhost"): en Alpine localhost puede resolver a IPv6 y fallar el chequeo.
+# start-period amplio: el backend espera a que PostgreSQL esté listo.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
+  CMD wget -q --spider http://127.0.0.1:5000/api/health || exit 1
 
-CMD ["npx", "tsx", "server.ts"]
+CMD ["node_modules/.bin/tsx", "server.ts"]

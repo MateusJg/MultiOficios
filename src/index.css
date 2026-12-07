@@ -51,3 +51,65 @@
   background: #d97706;
 }
 
+
+/* Mobile-first refresh: keep complex controls reachable without horizontal page overflow. */
+html { scroll-behavior: smooth; }
+body { overflow-x: hidden; }
+#root { min-width: 0; }
+.mf-hero-card { background: linear-gradient(115deg,#fff 0%,#fff 65%,#eff6ff 100%); }
+@media (max-width: 640px) {
+  .mf-hero-card { background: #fff; }
+  .mf-hero h1 { font-size: clamp(1.85rem, 8vw, 2.35rem); }
+  button, summary { touch-action: manipulation; }
+  input, select, textarea { max-width: 100%; font-size: 16px; }
+  .leaflet-container { min-height: 300px; }
+  .max-h-\[calc\(100vh-250px\)\] { max-height: none; overflow-y: visible; }
+}
+/* Responsive touch targets and compact navigation */
+html { scroll-padding-top: 6rem; }
+button, a { -webkit-tap-highlight-color: transparent; }
+@media (max-width: 767px) {
+  .mf-hero-card { border-radius: 1.25rem; }
+  #mf-servicios { scroll-margin-top: 6rem; }
+  .leaflet-container { min-height: 320px; }
+}
+
+/* Vista Cliente: jerarquía visual responsive y acceso directo a las herramientas */
+.mf-client-hero { min-height: 285px; display:flex; align-items:center; justify-content:space-between; gap:2rem; background:linear-gradient(105deg,#fff 0%,#fff 52%,#f0f6ff 100%); }
+.mf-client-hero-content { flex:1 1 auto; }
+.mf-client-benefits { width:265px; flex:0 0 265px; }
+@media(min-width:1280px) { .mf-client-hero { min-height:330px; } }
+@media(max-width:639px) { .mf-client-hero { min-height:auto; padding:1.25rem !important; border-radius:1.25rem; } .mf-client-hero h1 {font-size:1.9rem;line-height:1.12;} .mf-client-hero button {width:100%;} }
+@media (prefers-reduced-motion:reduce) { .mf-client-hero * {scroll-behavior:auto !important;} }
+
+/* Vista de técnico: portada compacta, adaptable y sin elementos decorativos superfluos */
+.mf-technician-hero {background:linear-gradient(90deg,rgba(248,250,252,.98) 0%,rgba(248,250,252,.94) 55%,rgba(219,234,254,.7) 100%);min-height:260px;}
+@media (max-width:640px){.mf-technician-hero{min-height:auto;padding:1.25rem}.mf-technician-hero h1{font-size:1.9rem}}
+
+/* Modo Técnico: paleta visual azul marino, blanco y naranja de la referencia.
+   Se modifica únicamente la presentación; no se agregan botones ni rutas. */
+.mf-technician-page {
+  background: linear-gradient(180deg, #f1f6fd 0%, #ffffff 38%, #f6f9ff 100%);
+  min-height: 100vh;
+}
+.mf-technician-hero {
+  background: radial-gradient(ellipse at 88% 24%, rgba(255, 119, 0, .12), transparent 35%),
+    linear-gradient(110deg, #ffffff 0%, #f5f9ff 56%, #e8f1ff 100%);
+  box-shadow: 0 14px 40px rgba(13, 48, 103, .08);
+  border-color: #d9e7fb;
+}
+.mf-technician-intro {
+  background: linear-gradient(105deg, #ffffff 0%, #f7faff 100%);
+  box-shadow: 0 8px 26px rgba(13, 48, 103, .06);
+}
+.mf-technician-profile {
+  background: linear-gradient(115deg, #0c2858 0%, #112f64 65%, #173d78 100%);
+  box-shadow: 0 14px 32px rgba(12, 40, 88, .18);
+}
+.mf-technician-workspace > .space-y-4,
+.mf-technician-workspace > section {
+  border-color: #e0eafb;
+}
+
+/* Mapa de técnicos contratados: altura explícita para evitar colapso por la regla global de Leaflet. */
+.mf-assigned-technicians-map.leaflet-container { height: 340px !important; min-height: 340px !important; width: 100% !important; display: block; }

@@ -28,37 +28,84 @@ export const DockerArchitectureModal: React.FC<DockerArchitectureModalProps> = (
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const dockerComposeSnippet = `version: '3.8'
-
+  const dockerComposeSnippet = `# =============================================================================
+# MultiOficios - Docker Compose para PRODUCCIÓN (VPS de Hostinger)
+#
+#   cp .env.example .env      # y completa los valores
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Solo Caddy publica puertos (80 y 443). Caddy obtiene y renueva el certificado
+# HTTPS automáticamente. La base de datos y el backend NO son accesibles desde
+# Internet: solo se comunican por la red interna de Docker.
+# =============================================================================
 services:
-  # 1. Frontend Web (React + Vite + Tailwind CSS / Nginx)
+  caddy:
+    image: caddy:2-alpine
+    container_name: multioficios_caddy
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # tu-dominio.com  -> HTTPS automático
+      # :80             -> solo HTTP (pruebas por IP, sin dominio)
+      - DOMAIN=\${DOMAIN:?Define DOMAIN en el archivo .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+    networks:
+      - multioficios_network
+
   frontend:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: multioficios_frontend
     restart: always
-    ports:
-      - "80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
     networks:
       - multioficios_network
 
-  # 2. Backend API Microservicio (Node.js + Express + TypeScript - Opción A)
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: Dockerfile.backend
     container_name: multioficios_backend
     restart: always
-    ports:
-      - "5000:5000"
-    volumes:
-      - ./datos:/app/datos
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
       - NODE_ENV=production
       - PORT=5000
-      - SECRET_KEY=MultiOficios_SuperSecret_JwtKey_2026
-      - ESCROW_GATEWAY=epayco_sandbox
+      - DATABASE_URL=postgres://\${POSTGRES_USER:-multioficios}:\${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}@db:5432/\${POSTGRES_DB:-multioficios}
+      - ADMIN_MASTER_PASSWORD=\${ADMIN_MASTER_PASSWORD:?Define ADMIN_MASTER_PASSWORD en .env}
+      - ESCROW_SIGNING_SECRET=\${ESCROW_SIGNING_SECRET:?Define ESCROW_SIGNING_SECRET en .env}
+      - CORS_ORIGINS=\${PUBLIC_URL:?Define PUBLIC_URL en .env (ej. https://tu-dominio.com)}
+      - TRUST_PROXY=2   # Caddy + Nginx delante del backend
+    networks:
+      - multioficios_network
+
+  db:
+    image: postgres:16-alpine
+    container_name: multioficios_db
+    restart: always
+    environment:
+      POSTGRES_USER: \${POSTGRES_USER:-multioficios}
+      POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: \${POSTGRES_DB:-multioficios}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \${POSTGRES_USER:-multioficios} -d \${POSTGRES_DB:-multioficios}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     networks:
       - multioficios_network
 
@@ -67,115 +114,95 @@ networks:
     driver: bridge
 
 volumes:
-  datos_volume:
-    driver: local`;
+  pgdata:
+  caddy_data:
+  caddy_config:`;
 
-  const expressAppSnippet = `import express, { Request, Response } from 'express';
-import cors from 'cors';
+  const expressAppSnippet = `// server/db.ts - Capa de datos PostgreSQL (extracto)
+import pg from 'pg';
+export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
-const app = express();
-const PORT = process.env.PORT || 5000;
+// Espera a que PostgreSQL esté listo y crea las tablas (server/schema.ts)
+export async function initDb(retries = 30, delayMs = 2000) { /* ... */ }
 
-app.use(cors());
-app.use(express.json());
+// Colección en memoria con escritura transaccional solo de lo que cambió
+export class DocCollection<T extends object> {
+  save(list: T[]): void { /* UPSERT de registros modificados dentro de BEGIN/COMMIT */ }
+}
 
-// 1. Health check & Diagnostics
-app.get('/api/health', (req: Request, res: Response) => {
-  res.json({
-    status: 'healthy',
-    microservice: 'MultiOficios Node.js + Express (Opción A)',
-    runtime: \`Node.js \${process.version}\`,
-    version: '1.0.0'
-  });
+// server.ts - API REST (extracto)
+app.get('/api/health', async (_req, res) => {
+  const database = await dbHealth();
+  res.status(database ? 200 : 503).json({ status: database ? 'healthy' : 'degraded' });
 });
 
-// 2. Obtener colaboradores por geolocalización y radio (Haversine en TypeScript)
-app.get('/api/colaboradores', (req: Request, res: Response) => {
-  const lat = parseFloat(req.query.lat as string || '4.6345');
-  const lng = parseFloat(req.query.lng as string || '-74.1458');
-  const radiusKm = parseFloat(req.query.radius_km as string || '25.0');
-  const category = (req.query.category as string) || 'todos';
+// Colaboradores con geolocalización (Haversine en TypeScript)
+app.get('/api/colaboradores', (req, res) => { /* filtra por radio y categoría */ });
 
-  const results = getColaboradoresWithinRadius(lat, lng, radiusKm, category);
-  res.json({ total: results.length, radio_km: radiusKm, colaboradores: results });
-});
+// Contrato por obra con pago en custodia (Escrow, pasarela simulada)
+app.post('/api/obras/contratar', (req, res) => { /* valida pago, crea contrato y lo guarda */ });
 
-// 3. Crear contrato de obra o labor con pago en custodia (Escrow)
-app.post('/api/obras/contratar', (req: Request, res: Response) => {
-  const data = req.body;
-  const nuevaObra = {
-    id: \`obra-\${Date.now()}\`,
-    cliente_id: data.cliente_id,
-    colaborador_id: data.colaborador_id,
-    descripcion: data.descripcion,
-    monto_total: data.monto_total,
-    estado: 'fondos_en_custodia'
-  };
-  guardarObra(nuevaObra);
-  res.status(201).json({ mensaje: 'Contrato creado con éxito. Fondos en custodia.', obra: nuevaObra });
-});
+// Acta de entrega y liberación de fondos al técnico
+app.post('/api/obras/:id/liberar-fondos', (req, res) => { /* solo cliente titular o admin */ });
 
-// 4. Acta de entrega y liberación de fondos al técnico
-app.post('/api/obras/:id/liberar-pago', (req: Request, res: Response) => {
-  const obra = actualizarEstadoObra(req.params.id, 'finalizado');
-  res.json({ mensaje: 'Acta aprobada. Pago dispersado al técnico.', status: 'liberado', obra });
-});
-
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(\`[MultiOficios Backend] Node.js + Express en puerto \${PORT}\`);
-});`;
+// Chat privado + tiempo real (Server-Sent Events)
+app.get('/api/events', sseHandler);
+app.post('/api/chat/:chatId/mensajes', async (req, res) => { /* guarda en PostgreSQL y avisa */ });`;
 
   const migrationsSnippet = `# =======================================================
-# MultiOficios: Gestión de Migraciones de Base de Datos (SQLite)
+# MultiOficios: Base de datos PostgreSQL (contenedor "db")
 # =======================================================
+# Los datos viven en el volumen Docker "pgdata": sobreviven a reinicios y a
+# "docker compose down" (NO usar "down -v", que borra el volumen).
 
-# Método 1: Utilizando Flask-Migrate (Alembic)
-# -------------------------------------------------------
-export FLASK_APP=backend/app.py
+# Esquema: server/schema.ts (se aplica solo al iniciar el backend)
+# Tablas: colaboradores, contratos, pagos, chats, chat_mensajes, alias_clientes
 
-# 1. Inicializar el directorio de migraciones (primera vez)
-flask db init
+# Consola SQL dentro del contenedor
+docker compose -f docker-compose.prod.yml exec db psql -U multioficios -d multioficios
+#   \\dt                                   -> lista las tablas
+#   SELECT id, data->>'name' FROM colaboradores;
 
-# 2. Generar migración automática tras cambiar modelos en models.py
-flask db migrate -m "Agregar columnas de clasificacion ARL y huella digital"
+# Respaldo manual (genera backups/multioficios_FECHA.sql.gz)
+COMPOSE_FILE=docker-compose.prod.yml ./scripts/backup.sh
 
-# 3. Aplicar las migraciones a la base de datos SQLite en producción
-flask db upgrade
+# Respaldo automático diario a las 3:00 a.m. (crontab -e)
+0 3 * * * cd /opt/multioficios && COMPOSE_FILE=docker-compose.prod.yml ./scripts/backup.sh
 
-# 4. En caso de necesitar revertir una versión anterior
-flask db downgrade
-
-# -------------------------------------------------------
-# Método 2: Backup manual antes de cada migración
-# -------------------------------------------------------
-cp datos/multioficios.db datos/backups/multioficios_\$(date +%Y%m%d_%H%M%S).db`;
+# Restaurar un respaldo
+COMPOSE_FILE=docker-compose.prod.yml ./scripts/restore.sh backups/multioficios_20261027_030000.sql.gz`;
 
   const hostingerSnippet = `# =======================================================
-# Guía Paso a Paso para Desplegar MultiOficios en Hostinger VPS
+# Guía para desplegar MultiOficios en un VPS de Hostinger
+# (plantilla Ubuntu 24.04 con Docker)
 # =======================================================
 
-# Paso 1: Conectarse por SSH a tu servidor Hostinger VPS
-ssh root@tu-ip-hostinger.com
+# Paso 1: Conectarse por SSH al VPS
+ssh root@IP-DE-TU-VPS
 
-# Paso 2: Instalar Docker y Docker Compose en Ubuntu/Debian
-apt update && apt upgrade -y
-apt install -y docker.io docker-compose git nginx certbot python3-certbot-nginx
-systemctl enable --now docker
+# Paso 2: Abrir solo los puertos necesarios
+ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw enable
 
-# Paso 3: Clonar el repositorio del proyecto
-git clone https://github.com/tu-usuario/multioficios-app.git /var/www/multioficios
-cd /var/www/multioficios
+# Paso 3: En tu proveedor de dominio, crea un registro DNS tipo A
+#         tu-dominio.com -> IP-DE-TU-VPS
 
-# Paso 4: Levantar los contenedores de Microservicios con Docker Compose
-docker-compose up -d --build
+# Paso 4: Subir el proyecto (git clone o scp) y entrar a la carpeta
+cd /opt/multioficios && chmod +x scripts/*.sh
 
-# Paso 5: Verificar que los contenedores estén corriendo
-docker-compose ps
-# multioficios_frontend   Up   0.0.0.0:80->80/tcp
-# multioficios_backend    Up   0.0.0.0:5000->5000/tcp
+# Paso 5: Crear el .env con contraseñas aleatorias (anota la del administrador)
+./scripts/init-env.sh tu-dominio.com
 
-# Paso 6: Configurar Dominio y Certificado SSL Gratuito (HTTPS con Let's Encrypt)
-certbot --nginx -d tu-dominio-multioficios.com`;
+# Paso 6: Construir, levantar y verificar (Caddy genera el HTTPS solo)
+./scripts/deploy.sh
+
+# Paso 7: Comprobar
+curl https://tu-dominio.com/api/health      # "database": "PostgreSQL: conectado"
+
+# Actualizar tras cambios en el código
+git pull && ./scripts/deploy.sh
+
+# Sin dominio (solo pruebas por IP, sin HTTPS)
+./scripts/init-env.sh :80`;
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
@@ -199,7 +226,7 @@ certbot --nginx -d tu-dominio-multioficios.com`;
                 </span>
               </div>
               <p className="text-xs text-stone-400">
-                Estructura modular en 3 carpetas: <code className="text-amber-400">frontend/</code>, <code className="text-blue-400">backend/</code> y <code className="text-emerald-400">datos/</code> (Node.js + Express TS)
+                Arquitectura de 3 servicios: <code className="text-amber-400">frontend</code> (Nginx), <code className="text-blue-400">backend</code> (Node.js + Express TS) y <code className="text-emerald-400">db</code> (PostgreSQL)
               </p>
             </div>
           </div>
@@ -222,7 +249,7 @@ certbot --nginx -d tu-dominio-multioficios.com`;
                 : 'border-transparent text-stone-600 hover:text-stone-900'
             }`}
           >
-            Estructura de 3 Carpetas
+            Arquitectura de 3 Servicios
           </button>
           <button
             onClick={() => setActiveTab('docker')}
@@ -232,7 +259,7 @@ certbot --nginx -d tu-dominio-multioficios.com`;
                 : 'border-transparent text-stone-600 hover:text-stone-900'
             }`}
           >
-            docker-compose.yml
+            docker-compose.prod.yml
           </button>
           <button
             onClick={() => setActiveTab('backend')}
@@ -252,7 +279,7 @@ certbot --nginx -d tu-dominio-multioficios.com`;
                 : 'border-transparent text-stone-600 hover:text-stone-900'
             }`}
           >
-            Migraciones SQLite
+            Base de Datos PostgreSQL
           </button>
           <button
             onClick={() => setActiveTab('hostinger')}
@@ -275,7 +302,7 @@ certbot --nginx -d tu-dominio-multioficios.com`;
                 <div className="p-5 rounded-2xl bg-white border border-stone-200 shadow-xs space-y-3">
                   <div className="flex items-center gap-2.5 text-amber-600">
                     <Globe className="w-5 h-5" />
-                    <h4 className="font-extrabold text-stone-900 text-sm">/frontend</h4>
+                    <h4 className="font-extrabold text-stone-900 text-sm">frontend</h4>
                   </div>
                   <p className="text-xs text-stone-600 leading-relaxed">
                     Interfaz de usuario responsive construida con React 19, Tailwind CSS y Vite PWA.
@@ -293,16 +320,17 @@ certbot --nginx -d tu-dominio-multioficios.com`;
                 <div className="p-5 rounded-2xl bg-white border border-stone-200 shadow-xs space-y-3">
                   <div className="flex items-center gap-2.5 text-blue-600">
                     <Server className="w-5 h-5" />
-                    <h4 className="font-extrabold text-stone-900 text-sm">/backend (Opción A)</h4>
+                    <h4 className="font-extrabold text-stone-900 text-sm">backend</h4>
                   </div>
                   <p className="text-xs text-stone-600 leading-relaxed">
-                    Microservicio en Node.js + Express (TypeScript) con API RESTful, geocálculos Haversine y pasarela Escrow.
+                    Node.js + Express (TypeScript): API REST, geocálculos Haversine, custodia Escrow (pasarela simulada), chat y eventos en tiempo real.
                   </p>
                   <ul className="text-xs text-stone-700 space-y-1 font-mono bg-stone-50 p-3 rounded-xl border border-stone-200">
-                    <li>├── src/server.ts</li>
-                    <li>├── package.json</li>
-                    <li>├── tsconfig.json</li>
-                    <li>└── Dockerfile (Node 22)</li>
+                    <li>├── server.ts</li>
+                    <li>├── server/db.ts</li>
+                    <li>├── server/events.ts</li>
+                    <li>├── server/schema.ts</li>
+                    <li>└── Dockerfile.backend (Node 20)</li>
                   </ul>
                 </div>
 
@@ -310,17 +338,16 @@ certbot --nginx -d tu-dominio-multioficios.com`;
                 <div className="p-5 rounded-2xl bg-white border border-stone-200 shadow-xs space-y-3">
                   <div className="flex items-center gap-2.5 text-emerald-600">
                     <Database className="w-5 h-5" />
-                    <h4 className="font-extrabold text-stone-900 text-sm">/datos</h4>
+                    <h4 className="font-extrabold text-stone-900 text-sm">db (PostgreSQL)</h4>
                   </div>
                   <p className="text-xs text-stone-600 leading-relaxed">
-                    Persistencia relacional en SQLite, esquemas DDL, scripts de migración de versiones y utilitarios de backup.
+                    Base de datos PostgreSQL en su propio contenedor, con volumen persistente, esquema automático y scripts de respaldo.
                   </p>
                   <ul className="text-xs text-stone-700 space-y-1 font-mono bg-stone-50 p-3 rounded-xl border border-stone-200">
-                    <li>├── multioficios.db</li>
-                    <li>├── schema.sql</li>
-                    <li>├── init_db.py</li>
-                    <li>├── migrations/</li>
-                    <li>└── backup_util.py</li>
+                    <li>├── volumen pgdata</li>
+                    <li>├── server/schema.ts</li>
+                    <li>├── scripts/backup.sh</li>
+                    <li>└── scripts/restore.sh</li>
                   </ul>
                 </div>
               </div>
@@ -329,7 +356,7 @@ certbot --nginx -d tu-dominio-multioficios.com`;
               <div className="p-4 rounded-2xl bg-white border border-stone-200 flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2 text-stone-800">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Separación limpia de responsabilidades, listo para empaquetado en contenedores Docker estándar.</span>
+                  <span>Tres contenedores con responsabilidades separadas; solo Caddy expone puertos y gestiona el HTTPS.</span>
                 </div>
                 <span className="font-bold text-blue-600">Hostinger & VPS Ready</span>
               </div>
@@ -339,7 +366,7 @@ certbot --nginx -d tu-dominio-multioficios.com`;
           {activeTab === 'docker' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-stone-700">docker-compose.yml (Orquestación de Microservicios)</span>
+                <span className="text-xs font-bold text-stone-700">docker-compose.prod.yml (Producción: Caddy + Frontend + Backend + PostgreSQL)</span>
                 <button
                   onClick={() => copyToClipboard(dockerComposeSnippet, 'docker')}
                   className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 bg-white px-3 py-1.5 rounded-xl border border-stone-200 cursor-pointer"
@@ -358,7 +385,7 @@ certbot --nginx -d tu-dominio-multioficios.com`;
           {activeTab === 'backend' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-stone-700">backend/src/server.ts (Node.js + Express REST API - Opción A)</span>
+                <span className="text-xs font-bold text-stone-700">server.ts y server/db.ts (Node.js + Express + PostgreSQL)</span>
                 <button
                   onClick={() => copyToClipboard(expressAppSnippet, 'express')}
                   className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 bg-white px-3 py-1.5 rounded-xl border border-stone-200 cursor-pointer"
@@ -377,7 +404,7 @@ certbot --nginx -d tu-dominio-multioficios.com`;
           {activeTab === 'migraciones' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-stone-700">Guía de Migraciones de Base de Datos SQLite</span>
+                <span className="text-xs font-bold text-stone-700">Base de datos PostgreSQL: esquema, respaldos y restauración</span>
                 <button
                   onClick={() => copyToClipboard(migrationsSnippet, 'migraciones')}
                   className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 bg-white px-3 py-1.5 rounded-xl border border-stone-200 cursor-pointer"

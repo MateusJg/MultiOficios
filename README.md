@@ -1,219 +1,316 @@
-# 👷 MultiOficios - Plataforma de Contratación de Oficios Varios por Obra o Labor
+# MultiOficios
 
-Plataforma web progresiva (PWA) de alto rendimiento para conectar clientes con técnicos y operarios independientes de oficios varios (albañilería, plomería, electricidad, pintura, carpintería, cerrajería, refrigeración, mantenimiento de lavadoras, cómputo, belleza y más) con **geolocalización en tiempo real**, **cálculo de distancias con la fórmula de Haversine**, **contratación por obra o labor con retención en custodia fiduciaria (Escrow)**, **pasarela de pagos PSE con más de 40 bancos colombianos**, **cobertura ARL**, **espacio de trabajo para técnicos**, **chat cifrado con notificaciones emergentes** y **consola de administración auditada**.
+**Documentación técnica y funcional — 23 de noviembre de 2026 (paquete sincronizado para Docker local)**
 
-Construida con un **Stack Unificado 100% en TypeScript** (`React 19 + Vite + Tailwind CSS + Express + Node.js 22`), modular y contenedorizada con **Docker** y **Docker Compose**, lista para producción tanto en entornos cloud (Cloud Run / AI Studio) como en servidores VPS (**Hostinger**, Ubuntu 22.04/24.04 LTS).
+MultiOficios es una aplicación web progresiva (PWA) que conecta clientes con técnicos independientes de diferentes oficios. Los clientes pueden publicar solicitudes sin crear una cuenta; los técnicos acceden mediante su perfil. Incluye catálogo de servicios, geolocalización, propuestas, chat, contratación, seguimiento y pagos de demostración.
 
----
+> **Estado del proyecto:** desarrollo y pruebas. Los pagos son simulados: no se transfieren fondos ni existe custodia fiduciaria o póliza de seguro real. Verificar compilación, seguridad y funcionamiento integral antes de publicar en producción.
 
-## 🚀 1. Funcionalidades Principales de la Aplicación
+## 1. Arquitectura y tecnologías
 
-### 📍 Geolocalización y Búsqueda Inteligente
-* **Mapa Interactivo con Leaflet y OpenStreetMap**: Visualización de técnicos cercanos al usuario con pines personalizados según su oficio o especialidad.
-* **Filtro de Radio Dinámico**: Ajuste del radio de búsqueda de 1 a 50 km con cálculo instantáneo de distancia mediante la **fórmula de Haversine** implementada en TypeScript.
-* **Filtro por Categorías y Búsqueda en Vivo**: Búsqueda por texto (nombre, oficio, biografía, tarifa) y selección rápida por categorías de oficios varios.
-* **Selector Manual de Ubicación**: Posibilidad de cambiar la ubicación de referencia en cualquier momento para cotizar servicios en diferentes barrios o ciudades.
+| Componente | Tecnología |
+|---|---|
+| Frontend | React 19, TypeScript, Vite 8, Tailwind CSS 4 |
+| PWA | `vite-plugin-pwa` |
+| Backend | Node.js, Express 4, TypeScript |
+| Persistencia | PostgreSQL 16 en Docker; soporte alternativo de MySQL en el código |
+| Geolocalización | Leaflet, OpenStreetMap y cálculo de distancias |
+| Contenedores | Docker Compose, Nginx y, en producción, Caddy para HTTPS |
 
-### 🛡️ Contratación Segura por Obra o Labor (Escrow Fiduciario)
-* **Retención de Fondos en Custodia**: El cliente abona el valor acordado al iniciar el contrato; el dinero permanece retenido y **solo se libera cuando el cliente aprueba y firma digitalmente el acta de entrega**.
-* **Gestión de Póliza ARL**: Cobertura obligatoria de riesgos laborales para trabajos técnicos y de construcción.
-* **Seguimiento de Obra en Vivo**: Bitácora cronológica con 5 estados del servicio:
-  1. `Solicitado`: Contrato creado y fondos retenidos en custodia.
-  2. `En Camino`: El técnico se desplaza al lugar de la obra.
-  3. `En Progreso`: Ejecución de los trabajos en sitio.
-  4. `Finalizado`: El técnico sube la evidencia fotográfica del trabajo completado.
-  5. `Aprobado y Pagado`: El cliente revisa, califica y firma digitalmente el acta de entrega, liberando los fondos fiduciarios al técnico.
+El frontend consume rutas `/api/*`. Las solicitudes y conversaciones se guardan en el almacenamiento persistente del backend.
 
-### 💳 Pasarela de Pagos Segura (PSE y Billeteras Digitales de Colombia)
-* **Integración PSE con más de 40 entidades financieras**: Bancolombia, Nequi, Davivienda, Daviplata, Banco de Bogotá, BBVA, Scotiabank Colpatria, Nubank, Lulo Bank, Dale, Movii, Ualá, cooperativas financieras y más.
-* **Emisión de Timbre Fiduciario Criptográfico**: Cada transacción genera un comprobante con identificador único (`AUTH-...`), código fiduciario (`FID-...`) y garantía legal de respaldo.
+## Experiencia de usuario y recuperación de solicitudes
 
-### 💼 Espacio de Trabajo del Técnico (`TechnicianWorkspace`)
-* **Control de Disponibilidad en Vivo**: El colaborador puede alternar su estado entre *Disponible*, *Ocupado* o *Inactivo*.
-* **Buzón de Mensajes y Solicitudes**: Bandeja centralizada de clientes interesados y cotizaciones activas.
-* **Gestor de Trabajos en Curso**: Panel para actualizar el estado del servicio y reportar la finalización de la obra con notas y fotos.
-* **Perfil Profesional y QR de Validación**: Código QR interactivo generado dinámicamente con la librería `qrcode` para que los clientes verifiquen la autenticidad y antecedentes del colaborador.
+- El centro de avisos dentro de «Gestión de necesidades» muestra mensajes sin leer y propuestas de solicitudes del cliente, y mensajes pendientes para el técnico. Se alimenta de las consultas periódicas existentes; no utiliza notificaciones push ni envía mensajes fuera de la aplicación.
+- Los filtros de categoría, servicio y estado del tablero técnico se conservan durante la pestaña activa. Se puede ordenar por antigüedad o urgencia y limpiar los filtros.
+- El cliente sin cuenta puede recuperar una solicitud **solo si conserva el identificador UUID y el código privado** recibido al publicarla. «Recuperar solicitud» valida ambos en el servidor antes de registrar el acceso en el navegador actual. No permite recuperar mediante nombre o teléfono.
+- El código privado concede acceso a la solicitud: debe guardarse en lugar seguro, no compartirse y no incluirse en capturas públicas. El dispositivo debe ser de confianza; el navegador guarda la credencial localmente. No se ha implementado recuperación de códigos perdidos.
+- La interfaz de avisos, recuperación y filtros utiliza controles adaptables para pantallas móviles.
 
-### 💬 Chat Privado Cifrado y Notificaciones
-* **Mensajería Instantánea**: Canal de comunicación directo entre cliente y técnico vinculado a la obra o cotización.
-* **Notificaciones Emergentes (Web Notification API)**: Alertas nativas en pantalla y teléfono móvil para nuevos mensajes o cambios en el estado del contrato.
-* **Aviso Sonoro**: Retroalimentación acústica mediante la **Web Audio API** para alertar al usuario en tiempo real.
+## 2. Funcionalidades del cliente
 
-### 👑 Consola de Administración y Auditoría (`AdminPanel`)
-* **Auditoría de Colaboradores**: Aprobación, rechazo, edición y verificación de identidad con cédula de ciudadanía.
-* **Monitor de Contratos y Fondos en Custodia**: Visualización de todas las obras activas, montos en custodia y estado del Escrow.
-* **Autenticación Protegida en Servidor**: Validación contra endpoint seguro `POST /api/admin/login` con emisión de tokens de sesión (`HMAC-SHA256`) válidos por 24 horas.
+- Consultar categorías, servicios y técnicos disponibles.
+- Publicar una necesidad sin registro, indicando nombre, categoría, servicio específico, descripción, ubicación y modalidad.
+- Consultar y gestionar solicitudes desde «Mis solicitudes» mediante una credencial privada almacenada en el navegador.
+- Revisar interesados, propuestas, materiales, duración, condiciones y precios; conversar con técnicos y aceptar una propuesta.
+- Ver únicamente los técnicos contratados asociados a solicitudes activas en su mapa específico.
+- Confirmar la recepción de un trabajo o solicitar ajustes.
+- Pagar **al finalizar y aprobar** el servicio, mediante simulación de Bre-B (llaves), PSE o tarjeta.
 
-### 📱 PWA (Progressive Web App) y Modo Offline
-* **Instalable en Móvil y Escritorio**: Web App Manifest completo con iconos adaptativos y banner asistido paso a paso para iOS (Safari), Android (Chrome) y navegadores integrados.
-* **Service Worker con Workbox**: Almacenamiento en caché de activos estáticos e interfaz, con indicador visual de modo sin conexión (`OfflineIndicator`).
+El formulario utiliza un campo principal de **descripción del trabajo**; la aplicación genera un título breve para la tarjeta de la solicitud.
 
----
+## 3. Funcionalidades del técnico
 
-## 📁 2. Estructura del Código
+- Iniciar sesión con un perfil registrado; los perfiles de prueba requieren habilitación explícita en el entorno local.
+- Consultar **todas las solicitudes abiertas**, aunque correspondan a otras categorías.
+- Filtrar oportunidades por categoría, servicio, ubicación y condiciones de la solicitud.
+- Manifestar interés y presentar propuestas **solo en categorías autorizadas en su perfil**. Para otras categorías, se solicita actualizar las especialidades.
+- Coordinar visitas cuando sean necesarias; el servidor puede exigir registrar la visita antes de aceptar una cotización.
+- Consultar «Clientes y Obras Activas», iniciar trabajos aceptados, informar la terminación y atender solicitudes de ajustes.
+- Utilizar el chat privado de cada solicitud con mensajes e imágenes.
 
-```text
-├── server.ts              # Servidor Full-Stack Express + Vite Middleware (desarrollo y producción)
-├── vite.config.ts         # Configuración Vite + Tailwind CSS + PWA (Node.js 22 compatible)
-├── package.json           # Dependencias de frontend y backend unificadas en TypeScript
-├── tsconfig.json          # Configuración TypeScript estricta con Bundler, esModuleInterop y resolveJsonModule
-├── index.html             # Entrypoint HTML con estilos, Leaflet y Preamble seguro
-├── Dockerfile             # Multi-stage build (Node 22 Alpine -> Nginx) para el Frontend
-├── Dockerfile.backend     # Contenedor para el Microservicio Backend Express (Node 22 Alpine + TSX)
-├── docker-compose.yml     # Orquestación Docker para Frontend (Nginx 80) y Backend (Express 5000/5001)
-├── nginx.conf             # Servidor web Nginx con compresión gzip, proxy inverso /api/ y headers de seguridad
-├── metadata.json          # Metadatos del applet y configuración de permisos
-├── firebase-applet-config.json # Credenciales de conexión a Firebase Firestore
-├── firebase-blueprint.json # Esquema fiduciario de datos para Firebase
-├── firestore.rules        # Reglas de seguridad para Firestore (acceso estricto)
-│
-├── src/                   # Código Fuente de la Aplicación React 19
-│   ├── main.tsx           # Montaje de la app y registro del Service Worker PWA
-│   ├── App.tsx            # Componente raíz con orquestación de estado global y vistas
-│   ├── types.ts           # Definiciones de tipos (Colaboradores, Contratos, Oficios, Perfiles)
-│   ├── index.css          # Estilos globales con Tailwind CSS
-│   ├── vite-env.d.ts      # Declaraciones ambientales de TypeScript (PWA, Assets, QRCode)
-│   │
-│   ├── components/        # Componentes Modulares de la Interfaz
-│   │   ├── Header.tsx                 # Barra superior de navegación y selector de perfiles
-│   │   ├── InteractiveMap.tsx         # Mapa Leaflet con marcadores, radios y geocálculos
-│   │   ├── CollaboratorCard.tsx       # Tarjetas de técnicos con distancia, estrellas y tarifas
-│   │   ├── CollaboratorProfileModal.tsx # Perfil completo con experiencia, galería y QR
-│   │   ├── HireModal.tsx              # Modal de contratación con Escrow, ARL y pasarela PSE (con banner Sandbox)
-│   │   ├── TrackingModal.tsx          # Bitácora de seguimiento de obra y firma de acta (con banner Sandbox)
-│   │   ├── PrivateChatModal.tsx       # Chat cifrado con soporte de audio y notificaciones
-│   │   ├── TechnicianWorkspace.tsx    # Espacio de trabajo dedicado para colaboradores
-│   │   ├── CollaboratorInboxModal.tsx # Bandeja de entrada de mensajes para técnicos
-│   │   ├── CollaboratorPortalModal.tsx # Formulario de vinculación para nuevos operarios
-│   │   ├── AdminPanelModal.tsx        # Consola administrativa para auditar técnicos y contratos
-│   │   ├── AdminAuthModal.tsx         # Modal de autenticación administrativa protegida
-│   │   ├── ProfileSelectModal.tsx     # Selector de rol (Modo Cliente vs. Modo Técnico)
-│   │   ├── DockerArchitectureModal.tsx # Documentación interactiva de la arquitectura en Docker
-│   │   ├── LocationModal.tsx          # Modal de selección manual de coordenadas/barrio
-│   │   ├── HistoryModal.tsx           # Historial de contratos y recibos de pago
-│   │   ├── PWAInstallButton.tsx       # Botón flotante para instalar como App nativa
-│   │   └── OfflineIndicator.tsx       # Alerta sutil cuando no hay conexión a Internet
-│   │
-│   ├── data/
-│   │   ├── mockData.ts        # Catálogo de oficios, categorías y datos base de colaboradores
-│   │   └── pseBanks.ts        # Listado de más de 40 bancos y billeteras PSE en Colombia
-│   │
-│   ├── hooks/
-│   │   ├── useOnlineStatus.ts # Detección del estado de conectividad en tiempo real
-│   │   └── usePWAInstall.ts   # Detección del prompt de instalación de PWA y entornos OS
-│   │
-│   └── services/
-│       ├── api.ts             # Cliente REST unificado con tipado y manejo seguro de errores
-│       └── firebase.ts        # Integración con Firebase Firestore para persistencia en la nube
-│
-└── datos/                 # Base de Datos Relacional, Archivos JSON Persistentes y Migraciones
-    ├── contratos.json     # Libro mayor de contratos fiduciarios (fuente de verdad en disco)
-    ├── colaboradores.json # Registro de técnicos y tarifas auditadas
-    ├── pagos.json         # Libro contable de transacciones fiduciarias autorizadas
-    ├── schema.sql         # Esquema de tablas SQL (colaboradores, contratos, pagos, usuarios)
-    ├── init_db.py         # Script de inicialización y siembra de base de datos
-    ├── backup_util.py     # Script para respaldos y dumps automáticos
-    └── migrations/        # Historial de migraciones y guía de actualización
-```
+## 4. Catálogo y especialidades
 
----
+El catálogo incluye las siguientes categorías: Construcción y obras civiles; Plomería y gas; Electricidad e iluminación; Pintura y acabados; Carpintería y mobiliario; Cerrajería y seguridad; Refrigeración y electrodomésticos; Tecnología y soporte; Servicios generales; Belleza, bienestar y cuidado; Automotriz y movilidad; Otros servicios especializados.
 
-## 🔌 3. Endpoints de la API REST (`/api/*`)
+En la publicación, el desplegable **Servicio** depende de la categoría elegida. El backend valida la correspondencia categoría-servicio. Las especialidades de los técnicos deben compararse con el catálogo normalizado y no solo mediante el texto de su profesión.
 
-El servidor Express (`server.ts`, ejecutado directamente o vía `Dockerfile.backend`) expone las siguientes rutas:
+## 5. Solicitudes, propuestas y finalización
 
-| Método | Ruta | Descripción |
-|---|---|---|
-| `GET` | `/api/health` | Estado de salud del servicio, versión de Node y arquitectura activa |
-| `GET` | `/api/colaboradores` | Consulta de técnicos cercanos con filtros de radio, categoría y búsqueda por texto (cálculo de Haversine) |
-| `GET` | `/api/colaboradores/:id` | Detalle exhaustivo de un colaborador con experiencia y certificaciones |
-| `POST` | `/api/colaboradores` | Registro de nuevos técnicos u operarios desde el portal de vinculación |
-| `PATCH` | `/api/colaboradores/:id/disponibilidad` | Actualización rápida de disponibilidad del técnico (`disponible`, `ocupado`, `inactivo`) |
-| `PATCH` | `/api/colaboradores/:id/aprobacion` | Aprobación/rechazo administrativo de un colaborador verificado |
-| `GET` | `/api/obras` | Listado general de contratos u órdenes de trabajo con filtros por colaborador o cliente |
-| `POST` | `/api/obras/contratar` | Creación de contrato por obra o labor con depósito en custodia (Escrow) |
-| `PATCH` | `/api/obras/:id/actualizar-estado` | Cambio de estado de la obra (`en_camino`, `en_progreso`, `finalizado`) con notas y evidencia fotográfica |
-| `POST` | `/api/obras/:id/liberar-fondos` | Aprobación del cliente, firma digital del acta y liberación del Escrow |
-| `POST` | `/api/pagos/iniciar` | Pasarela de pagos con emisión de código de autorización y sello de garantía fiduciaria |
-| `POST` | `/api/pagos/reversar` | Reversión y anulación de transacciones no formalizadas con reintegro |
-| `POST` | `/api/admin/login` | Autenticación administrativa segura con emisión de token de sesión HMAC-SHA256 |
-| `GET` | `/api/admin/verify` | Verificación de validez del token de sesión de administrador |
-| `GET` | `/api/admin/escrow-ledger` | Consulta del libro mayor fiduciario (total en custodia, total desembolsado y auditoría) |
-| `GET` | `/api/chat/:chatId/mensajes` | Obtención del historial de mensajes de una conversación |
-| `POST` | `/api/chat/:chatId/mensajes` | Envío de nuevo mensaje con activación de notificación |
-| `GET` | `/api/alias` | Consulta de alias de clientes para privacidad |
-| `POST` | `/api/alias` | Asignación o actualización de alias |
+1. El cliente publica una solicitud y recibe un token privado para gestionarla.
+2. Los técnicos pueden verla; solo los habilitados para la categoría pueden manifestar interés.
+3. El técnico registra su propuesta con actividades, materiales, duración, condiciones y precio. Si se exige visita, debe cumplirse la validación correspondiente.
+4. El cliente recibe y acepta una propuesta; la solicitud se vincula al técnico seleccionado.
+5. El técnico inicia el trabajo **sin obligación de depósito previo**.
+6. El técnico informa que terminó; el cliente confirma la entrega o solicita ajustes.
+7. Si el cliente confirma, se habilita el **pago final simulado**. La solicitud pasa a finalizada una vez registrado ese pago de demostración.
 
----
+El historial de solicitudes mantiene las canceladas y finalizadas. Los datos existentes no se deben borrar al actualizar la aplicación.
 
-## 🔑 4. Seguridad y Credenciales de Administrador
+## 6. Contratación única y pago simulado
 
-Para acceder a la **Consola de Administración y Auditoría**, las credenciales se autentican exclusivamente en el servidor (`server.ts`):
+La contratación nueva se inicia desde **Publicar una necesidad**. Los botones de contratación del catálogo dirigen a ese mismo formulario, mostrando como referencia el técnico consultado. La referencia **no reserva ni asigna automáticamente** al técnico: debe manifestar interés, enviar una propuesta y esperar que el cliente la acepte.
 
-* **Contraseña Maestra Oficial:** `AdminMultiOficio$2026` (admitida de forma nativa e incondicional).
-* **Variable de Entorno Personalizable:** `ADMIN_MASTER_PASSWORD` (permite definir una clave personalizada en producción).
-* **Protección Timing-Safe:** Se utiliza `crypto.timingSafeEqual` para prevenir ataques de análisis de tiempo (*Timing Attacks*).
-* **Sesión HMAC:** Al autenticarse correctamente, el servidor emite un token de sesión criptográfico con caducidad de 24 horas (`POST /api/admin/login`).
+- **Solicitud → interés → propuesta → aceptación → ejecución → conformidad → pago final simulado → finalización.**
+- El cliente no debe anticipar dinero para que el técnico comience una solicitud real.
+- El pago final es una simulación mediante Bre-B (llaves), PSE o tarjeta; no se procesan transferencias bancarias.
+- No se cobra póliza. La tarifa del 5 % del módulo histórico de demostración no debe interpretarse como un cobro real.
+- Los contratos históricos de la arquitectura anterior siguen disponibles para consulta. No se fusionan ni migran automáticamente con las solicitudes.
+- El endpoint heredado de contratación directa rechaza nuevas contrataciones ordinarias; las muestras heredadas requieren autenticación administrativa.
 
----
+## 7. Chat y fotografías
 
-## 🛠️ 5. Guía de Ejecución Local y Despliegue
+Las solicitudes cuentan con una conversación privada por solicitud y técnico, accesible con la credencial del cliente o la sesión autorizada del técnico.
 
-### Entorno de Desarrollo Local
-```bash
-# 1. Instalar dependencias del proyecto
-npm install
+- Texto de hasta 2.000 caracteres.
+- Fotografías JPEG, PNG o WebP de hasta 1 MiB por archivo.
+- Mensajes almacenados con la solicitud y contadores de no leídos.
+- Actualización periódica en el navegador; no equivale a notificaciones push.
 
-# 2. Iniciar servidor unificado (Express en puerto 3000 + Vite middlewares)
-npm run dev
-```
-La aplicación estará disponible en `http://localhost:3000`.
+Los módulos heredados de chat y contratos pueden contener conversaciones históricas independientes. **No se han migrado ni eliminado esos mensajes**; una futura consolidación de históricos requerirá asociar de forma segura contratos, solicitudes y participantes.
 
-### Verificación de Calidad y Tipos
-```bash
-# Comprobar tipos TypeScript (debe retornar 0 errores)
-npm run lint
+## 8. Mapas y cobertura
 
-# Construir paquete de producción
-npm run build
-```
+La zona autorizada se define por los siguientes límites geográficos:
 
-### Opción A: Despliegue con Docker Compose (2 Contenedores - Recomendado para Hostinger VPS)
-El proyecto incluye orquestación multi-contenedor lista para producción en `docker-compose.yml`:
+| Límite | Coordenada |
+|---|---:|
+| Norte | 4.950000 |
+| Sur | 4.480000 |
+| Oeste | -74.300000 |
+| Este | -74.000000 |
+
+No se utiliza la antigua ubicación fija de referencia. El mapa debe restringir su desplazamiento y zoom a estos límites. El filtro de distancia elegido por el usuario es independiente de la cobertura geográfica. El mapa de contratados muestra **ubicaciones profesionales registradas**, no GPS en tiempo real.
+
+La validación de sectores escritos libremente requiere pruebas adicionales para evitar publicaciones fuera del área admitida.
+
+## 9. API principal
+
+| Método y ruta | Función |
+|---|---|
+| `GET /api/catalogo` | Consultar categorías y servicios |
+| `GET /api/necesidades` | Consultar solicitudes disponibles |
+| `POST /api/necesidades` | Publicar necesidad |
+| `GET /api/necesidades/:id/gestion` | Consultar gestión privada del cliente |
+| `POST /api/necesidades/:id/interes` | Manifestar interés |
+| `PATCH /api/necesidades/:id/visita` | Gestionar visita |
+| `POST /api/necesidades/:id/propuestas` | Enviar propuesta |
+| `POST /api/necesidades/:id/seleccionar` | Aceptar propuesta |
+| `PATCH /api/necesidades/:id/avance` | Registrar avance o entrega |
+| `GET /api/necesidades/:id/tecnico-asignado` | Consultar técnico contratado |
+| `GET/POST /api/necesidades/:id/conversacion/:technicianId` | Consultar o enviar mensajes |
+
+También existen rutas de administración, contratos, galería y pagos simulados. Consultar `server.ts` para los parámetros y controles de autorización vigentes.
+
+## 10. Instalación local y verificación
+
+Requiere Docker Engine o Docker Desktop con Docker Compose.
 
 ```bash
-# 1. Configurar variables de entorno en el servidor (opcional)
-cp .env.example .env
-
-# 2. Construir y levantar los contenedores en segundo plano
 docker compose up -d --build
-
-# 3. Consultar el estado y verificar que los servicios estén 'healthy'
 docker compose ps
+docker compose logs --tail=100 backend
 ```
-* **Frontend SPA (Nginx en puerto 80)**: Construido con multi-stage en `Dockerfile`, sirve los estáticos con compresión gzip, cabeceras de seguridad y proxy inverso `/api/` hacia el backend.
-* **Backend Express (Node.js en puerto 5000 / expuesto en 5001)**: Construido con `Dockerfile.backend`, ejecuta la API REST con TypeScript, gestiona el libro mayor en el volumen persistente `datos_volume:/app/datos` y verifica su salud cada 15 segundos.
-* **Archivo `.dockerignore` Optimizado**: Asegura que las carpetas de datos base (`datos/contratos.json`, `colaboradores.json`) se copien en la imagen, excluyendo archivos temporales, logs y secretos locales.
 
-### Opción B: Despliegue como Monolito Node.js (1 Proceso / Cloud Run / VPS Directo)
+Configuración local habitual: frontend `http://localhost:8081`, API en el puerto `5001` del host y PostgreSQL en `127.0.0.1:5433`. Comprobar los puertos reales en `docker-compose.yml`.
+
+Para verificar el proyecto desde un entorno con Node y dependencias disponibles:
+
 ```bash
-# 1. Compilar aplicación frontend
+npm ci
+npm run lint
 npm run build
-
-# 2. Ejecutar servidor unificado (Express sirve /dist y /api/*)
-NODE_ENV=production PORT=3000 npm start
 ```
 
-### 🔒 Variables de Entorno en Producción
-* `ADMIN_MASTER_PASSWORD`: Contraseña maestra del panel administrativo auditado (`AdminMultiOficio$2026`).
-* `ESCROW_SIGNING_SECRET`: Clave secreta para la firma criptográfica HMAC-SHA256 de recibos de pago y actas de custodia.
-* `VITE_SEED_MOCK_DATA`: Si se establece en `false` (predeterminado en producción), previene sembrar colaboradores ficticios en Firestore.
+**No se certifica una compilación exitosa ni pruebas funcionales completas de esta versión.** Validar en navegador los dos modos, filtros, propuestas, chat, mapas, contratación, aprobación y pagos simulados.
 
----
+## 11. Despliegue en VPS y conservación de datos
 
-## 🔐 6. Seguridad, Fideicomiso y Normativa
-* **Fuente Única de Verdad Fiduciaria**: El servidor backend (`/api/obras/*` con persistencia en `datos/contratos.json` y `datos/pagos.json`) es la única autoridad certificada para transacciones y liberación de fondos.
-* **Prevención Estricta de Doble Gasto**: Toda contratación exige un `paymentTransactionId` verificado y reconciliado con el monto exacto del servicio cotizado. Al formalizarse, la transacción pasa a estado `utilizado` para impedir reusos fraudulentos.
-* **Modo Sandbox / Prueba**: Los modales de contratación (`HireModal`) y seguimiento (`TrackingModal`) cuentan con banners visibles para aclarar que el entorno de pruebas opera con fondos simulados.
-* **Cumplimiento Ley 1581 de 2012 (Habeas Data - Colombia)**: Tratamiento consentido y seguro de datos personales y ubicación; datos sensibles de colaboradores no son expuestos sin autorización.
-* **Cobertura ARL**: Protocolos de seguridad laboral para actividades operativas de alto riesgo (electricidad, alturas, plomería pesada).
+El proyecto incluye `docker-compose.prod.yml`, `Caddyfile` y scripts de inicialización, despliegue, respaldo y restauración en `scripts/`. Para producción, configurar dominio, HTTPS, variables de entorno y contraseñas seguras.
+
+Antes de actualizar, crear un respaldo de PostgreSQL y conservar `.env`, volúmenes y archivos de respaldo. Una reconstrucción normal de contenedores no debe eliminar el volumen de la base de datos.
+
+```bash
+# No ejecutar este comando si se desean conservar los datos:
+# docker compose down -v
+```
+
+En producción, utilizar los scripts y el archivo Compose correspondientes al despliegue real. Verificar el endpoint `/api/health` y los registros del backend después de actualizar.
+
+## 12. Seguridad y limitaciones
+
+- Las solicitudes del cliente se protegen con tokens privados; si el navegador pierde su almacenamiento, la recuperación segura de acceso requiere desarrollo adicional.
+- El backend debe comprobar sesión y categoría del técnico en cada operación sensible; ocultar botones en el frontend no basta.
+- Los accesos de demostración deben permanecer desactivados en producción pública (`ENABLE_DEMO_LOGIN` no habilitado).
+- Las fotografías y mensajes privados requieren controles de acceso y políticas de retención; almacenar imágenes Base64 en PostgreSQL incrementa el uso de espacio.
+- La plataforma no procesa pagos reales, no retiene fondos, no proporciona una póliza y no sustituye las obligaciones legales o de riesgos laborales que correspondan.
+- Realizar pruebas de autenticación, autorización, concurrencia, persistencia, seguridad y restauración de respaldos antes de producción.
+
+Para la evaluación especializada de riesgos, consultar `REVISION_SEGURIDAD.md`.
+
+## 13. Verificación antes del despliegue
+
+1. Desde el catálogo, elegir «Contratar»: debe abrirse el formulario de solicitud, no una pasarela de custodia.
+2. Publicar la necesidad y verificar que el token privado permita abrir «Mis solicitudes».
+3. Iniciar sesión como técnico autorizado, manifestar interés y presentar propuesta.
+4. Aceptar la propuesta como cliente; verificar que aparezca en «Clientes y Obras Activas».
+5. Abrir la conversación desde ambas vistas y comprobar que se comparten los mensajes.
+6. Iniciar, terminar, confirmar la entrega y registrar el pago final simulado.
+7. Intentar usar `/api/obras/contratar` sin ser una muestra: debe responder HTTP 410.
+8. Confirmar que los contratos históricos siguen visibles y que PostgreSQL conserva sus registros.
+
+**Validación del paquete:** verificación de integridad ZIP y comprobaciones estáticas de rutas. No se pudo compilar TypeScript ni ejecutar Docker en este entorno porque faltan dependencias npm en la caché local. Antes de producción, ejecutar `npm ci`, `npm run lint`, `npm run build` y pruebas de integración con una copia de la base de datos.
+
+## Datos privados de recuperación de solicitudes
+
+Al publicar una solicitud, el cliente recibe una tarjeta de confirmación con el identificador y el código privado de acceso. Ambos pueden copiarse por separado; el código aparece oculto de forma predeterminada. La tarjeta puede ocultarse manualmente.
+
+Mientras conserve el acceso en el navegador original, puede abrir **Mis datos de recuperación** en cada solicitud para consultar, mostrar u ocultar y copiar sus credenciales. Desde otro navegador, el botón **Recuperar solicitud** permite introducir ambos valores y verificarlos con el servidor antes de restablecer el acceso local.
+
+El código privado concede acceso a la solicitud, por lo que debe tratarse como una contraseña. No debe enviarse por chats públicos ni incluirse en capturas. Si se pierden el código y el navegador que lo guardaba, no existe recuperación alternativa. No se enviarán credenciales por correo o SMS y no se requiere registro de clientes.
+
+Esta mejora utiliza el mecanismo de tokens ya existente, sin modificar la estructura de PostgreSQL.
+
+
+## Confianza y control (Fase 3)
+
+### Evidencias fotográficas
+El técnico contratado puede adjuntar fotografías de **antes**, **durante** y **después** en «Clientes y Obras Activas». Solo admite JPG, PNG o WebP, máximo **1 MiB por archivo** y **12 fotografías por solicitud**. Se comprueban extensión MIME, firma y tamaño en el servidor. El cliente puede consultar las evidencias desde «Mis solicitudes». Las imágenes se conservan en los registros de solicitudes existentes y **no se publican en el catálogo**. Por el momento, este almacenamiento en base64 es apropiado para demostración, no para cargas masivas.
+
+### Valoraciones verificadas
+Solo el cliente que conserva el código privado de una solicitud **finalizada con pago simulado registrado** puede valorarla una vez, con 1 a 5 estrellas y un comentario opcional. No se admiten valoraciones anónimas de personas que no contrataron. Estas valoraciones se reflejan en los indicadores administrativos de solicitudes; no se reemplaza automáticamente la calificación pública histórica de los perfiles de ejemplo.
+
+### Incidencias y reclamaciones
+El cliente puede abrir una reclamación cuando ya exista un técnico contratado. Solo se admite una reclamación sin resolver por solicitud. El administrador puede revisar las reclamaciones en **Administración → Métricas**, escribir una resolución y marcarlas como resueltas. La reclamación no realiza pagos ni reembolsos automáticamente.
+
+### Indicadores administrativos
+El panel de métricas incluye solicitudes totales, abiertas y finalizadas, trabajos con técnico y con evidencias, valoraciones y promedio, incidencias pendientes y pagos simulados. Estos indicadores se calculan sobre las solicitudes persistidas y requieren una sesión de administrador.
+
+### Seguridad, datos y despliegue
+Los endpoints de control usan el código privado del cliente o la sesión firmada del técnico seleccionado; las acciones administrativas requieren autenticación de administrador. No se modificaron los esquemas de PostgreSQL ni los archivos Compose. Se añadieron campos opcionales a los documentos de solicitudes existentes. Antes de actualizar, respalda PostgreSQL. No uses `docker compose down -v`.
+
+**Validación:** se comprobó la sintaxis de los archivos TypeScript/TSX modificados y la integridad del ZIP. No se completó la compilación integral porque faltan las dependencias de Node (`@types/node`) en el entorno de revisión. Las pruebas funcionales en Docker siguen pendientes.
+
+## Simulación completa de pagos (Fase 4)
+
+Las solicitudes reales, después de la aprobación de la entrega, permiten seleccionar Bre-B (llaves), PSE o tarjeta y un **escenario ficticio**: aprobado, rechazado o pendiente. Cada intento se conserva en el historial privado de la solicitud (máximo 100 intentos). Los intentos rechazados o pendientes **no** finalizan la solicitud y permiten reintentar. Solo un pago simulado aprobado finaliza la solicitud y genera un comprobante de demostración.
+
+El comprobante muestra la referencia, fecha, medio y valor y se marca expresamente «DOCUMENTO DE PRUEBA · SIN VALIDEZ BANCARIA». No existe pasarela bancaria real, retención de fondos ni póliza. El acceso al comprobante mediante API requiere el código privado del cliente o autorización del técnico contratado. Los contratos heredados no se migran ni se mezclan con las solicitudes reales.
+
+### Pruebas integrales sugeridas en Docker
+
+1. Respaldar PostgreSQL y ejecutar `docker compose up -d --build` sin eliminar volúmenes.
+2. Publicar una solicitud y recuperar su acceso con identificador y código privado.
+3. Manifestar interés con un técnico de categoría válida; verificar que otro técnico solo pueda visualizar.
+4. Enviar y aceptar propuesta; verificar el chat privado y las evidencias.
+5. Iniciar, terminar y confirmar entrega; comprobar el estado «Pendiente de pago».
+6. Simular un pago rechazado y otro pendiente; confirmar que la solicitud no se finaliza.
+7. Simular pago aprobado; comprobar que aparece comprobante y el historial conserva los intentos.
+8. Verificar que un segundo pago sea rechazado y que otro cliente no pueda acceder a los datos privados.
+9. Revisar logs y confirmar persistencia de los datos después de reiniciar contenedores.
+
+Estas pruebas son un procedimiento de aceptación, no una afirmación de que hayan sido ejecutadas en este entorno.
+
+## Comprobante imprimible de pago simulado
+
+Desde una solicitud con pago ficticio aprobado, el cliente puede pulsar **Imprimir comprobante de prueba**. Se abre una página independiente y preparada para impresión en tamaño A4, con referencia, fecha, importe, medio de pago, cliente, técnico, servicio e identificador de solicitud. El botón **Imprimir o guardar como PDF** utiliza el diálogo de impresión del navegador. No imprime la página completa de MultiOficios ni expone el código privado de recuperación.
+
+El documento identifica claramente que es una **simulación sin validez bancaria**, que no certifica movimientos de dinero y que no incluye póliza. No se alteran los datos de pago existentes ni los esquemas de PostgreSQL. Si el navegador bloquea la ventana emergente, el cliente debe permitir ventanas emergentes para el sitio.
+
+## Centro de Control Administrativo (Fase 5)
+
+Desde **SUPERADMIN → Métricas**, el Centro de Control ofrece: resumen de solicitudes reales, obras en ejecución y finalizadas, importes ficticios aprobados, saldo nominal pendiente, fotografías y filtros por estado o texto. El administrador puede abrir el expediente de cada obra y consultar evidencias privadas, incidencias y valoración, así como exportar CSV de obras, pagos simulados, clientes y técnicos.
+
+La sección **Pagos simulados** registra intentos aprobados, rechazados y pendientes de la Fase 4. Los contratos históricos del módulo heredado no se fusionan con las solicitudes reales. **Los abonos parciales aún no están implementados**: no se presentan como movimientos reales ni se permite al administrador inventar o alterar registros. El saldo es orientativo. El histórico de clientes se agrupa por nombre únicamente como índice aproximado, porque los clientes no están obligados a registrarse; no es una identidad verificada.
+
+Los endpoints `/api/admin/centro-control` y `/api/admin/centro-control/obra/:id` requieren un token SUPERADMIN firmado y vigente. El listado excluye códigos de acceso, mensajes privados e imágenes completas; las fotografías se consultan solamente al abrir el expediente autorizado. El panel no modifica datos de PostgreSQL ni ejecuta movimientos financieros. No se incorporó ninguna pasarela bancaria real ni póliza.
+
+Para validar: iniciar sesión SUPERADMIN, abrir Métricas, filtrar una solicitud, consultar su expediente y fotografías, comprobar pagos ficticios y exportar CSV; cerrar sesión y verificar que ambos endpoints devuelven 403 sin autorización. Respaldar PostgreSQL antes de actualizar y reconstruir con `docker compose up -d --build`, sin eliminar volúmenes.
+
+## Fase 5 ampliada: abonos simulados e identificación revisada
+
+- El cliente propietario de una solicitud con técnico seleccionado puede registrar **abonos ficticios** con Bre-B, PSE o tarjeta. El servidor valida enteros positivos y que la suma de abonos aprobados no exceda el precio de la propuesta. Los intentos rechazados o pendientes no disminuyen el saldo. El pago final simulado utiliza el saldo restante y la aprobación finaliza la obra. El historial de abonos es independiente del historial de pagos finales.
+- En la solicitud, el cliente puede presentar opcionalmente tipo y número de identificación. El servidor no guarda el número completo: utiliza un HMAC SHA-256 con la variable `CLIENT_ID_PEPPER`, además de los últimos cuatro caracteres. **Configurar una clave aleatoria persistente de al menos 12 caracteres en el backend**, preferiblemente de 32 o más, sin publicarla en el frontend. Mantenerla fija para conservar la vinculación entre registros.
+- El estado inicial de identificación es **pendiente de revisión**. El SUPERADMIN puede confirmar que efectuó una revisión externa del documento; solo entonces el historial administrativo agrupa solicitudes por el mismo resumen criptográfico. La comprobación real del documento y de la identidad **no está automatizada**; la confirmación es una declaración administrativa, no una validación oficial. No se suben fotografías de documentos.
+- Las solicitudes sin identidad revisada se mantienen separadas en el historial, aunque tengan el mismo nombre. No se crea una cuenta de cliente obligatoria.
+- La consola administrativa permite exportar el historial de abonos CSV, consultar los abonos por obra y confirmar la revisión externa. No se cambia el esquema de PostgreSQL: los nuevos campos se guardan en el documento de la solicitud existente.
+
+## PWA: revisión para instalación móvil
+
+- El proyecto usa `vite-plugin-pwa`, manifiesto web, iconos 192/512 y maskable, capturas y un botón de instalación. Se corrigió el enlace/QR de instalación para usar siempre `https://multioficios.tech/`, evitando direcciones de previsualización ajenas al dominio.
+- Se actualizó la descripción del manifiesto para indicar pagos simulados al finalizar, y se simplificó `display_override` para dispositivos móviles.
+- Android: abrir con Chrome por HTTPS y pulsar **Instalar App** o el menú de Chrome → **Instalar aplicación**. iPhone: abrir en Safari → **Compartir** → **Añadir a pantalla de inicio**. Los navegadores internos de WhatsApp/Instagram pueden bloquear la instalación; abrir el enlace en el navegador principal.
+- Verificar en el servidor publicado que `/manifest.webmanifest`, los iconos, el service worker y el certificado HTTPS respondan correctamente. No se ha realizado una prueba real de instalación en dispositivos ni auditoría Lighthouse en esta entrega.
+
+## Pruebas de aceptación pendientes
+
+1. Realizar respaldo de PostgreSQL antes de actualizar. No ejecutar `docker compose down -v`.
+2. Publicar solicitud, aceptar propuesta y registrar abono aprobado, rechazado y pendiente. Verificar que solo el aprobado reduce el saldo y que no se puede abonar más del precio.
+3. Confirmar entrega, pagar el saldo ficticio y verificar el cierre y comprobante.
+4. Presentar identificación desde el cliente, comprobar que no se marque automáticamente verificada, y revisar desde SUPERADMIN con una comprobación externa real.
+5. Probar acceso sin token y comprobar que los listados públicos no exponen identificadores completos, HMAC, tokens ni historial de abonos.
+6. Instalar la PWA en Android e iOS; revisar iconos, inicio standalone, actualización y acceso con conectividad intermitente.
+
+
+## Actualización 23/11/2026: despliegue Hostinger y paquete de pruebas local
+
+Este paquete integra en el código fuente las correcciones verificadas durante el despliegue de la Fase 5. La validación de acceso al administrador y la de perfiles de muestra fueron comprobadas por el usuario en su VPS; **este ZIP no es una exportación directa de la VPS** sino una reconstrucción desde el ZIP fuente aportado, más los cambios documentados. No incluye el `.env` real ni el volumen de PostgreSQL.
+
+### Cambios incorporados
+
+- `docker-compose.prod.yml`: transmite `ENABLE_DEMO_LOGIN` al backend (valor predeterminado `false`) y `CLIENT_ID_PEPPER` para la identificación opcional de clientes. La habilitación temporal de demostración requiere `ENABLE_DEMO_LOGIN=true` en `.env` y recrear solo `backend`.
+- `docker-compose.yml`: permite controlar la demostración con `ENABLE_DEMO_LOGIN` (valor predeterminado `true` para desarrollo local), incluye `CLIENT_ID_PEPPER` de ejemplo **solo local**, y utiliza una contraseña administrativa de ejemplo distinta de las credenciales de la VPS.
+- `src/data/serviceArea.ts`: incluye `SERVICE_AREA_MIDPOINT` utilizado por `InteractiveMap.tsx`. En este ZIP la cobertura autorizada se expresa por los límites rectangulares `south=4.480000`, `north=4.950000`, `west=-74.300000`, `east=-74.000000`, y no por el radio aproximado que aparecía en un archivo de la VPS. **Revisar esta diferencia antes de desplegar el ZIP de nuevo en Hostinger.**
+- `.env.example`: documenta el interruptor de demostración y la precaución con el símbolo `$` en contraseñas. No contiene credenciales reales.
+- Los seis teléfonos de prueba siguen definidos en `server.ts` para Carlos Eduardo Mendoza, Javier Orlando Herrera, Wilson Darío Garzón, Héctor Fabio Ramírez, José Ignacio Beltrán y Mauricio Silva Osorio. Son accesos ficticios, no una autenticación apta para usuarios reales.
+
+### Inicio rápido en Windows con Docker Desktop
+
+1. Extraer el ZIP en una carpeta de trabajo y abrir PowerShell allí.
+2. Verificar que Docker Desktop esté abierto y en modo contenedores Linux.
+3. Ejecutar `docker compose up -d --build` (sin `-f` utiliza `docker-compose.yml`).
+4. Abrir `http://localhost:8081`; API: `http://localhost:5001`; PostgreSQL local: `127.0.0.1:5433`.
+5. En el entorno local **sin `.env`**, la contraseña administrativa de prueba es `CambiarAdminLocal2026`; establecer `ADMIN_MASTER_PASSWORD` en un `.env` local si se desea otra. **No usar la contraseña de prueba en Internet.**
+6. Verificar `docker compose ps` y `docker compose logs --tail=100 backend`. Los seis perfiles ficticios están habilitados localmente de forma predeterminada; `ENABLE_DEMO_LOGIN=false` los desactiva.
+7. Para detener sin perder los datos: `docker compose down` (sin `-v`). La base de datos local permanece en el volumen `pgdata`.
+
+Si se crea un `.env` a partir de `.env.example`, **sustituir todos los valores de ejemplo** antes de desplegar. En particular, `.env.example` trae `ENABLE_DEMO_LOGIN=false`: cambiarlo a `true` si se quieren probar perfiles ficticios en Docker local. `CLIENT_ID_PEPPER` debe ser persistente cuando se pruebe la identificación de clientes.
+
+### Actualización de la VPS de Hostinger
+
+El proyecto de la VPS está en `/opt/multioficios` y usa `docker-compose.prod.yml`. Antes de copiar nuevas versiones, respaldar PostgreSQL y código, y **conservar `.env` y los volúmenes**. Copiar código con `rsync` excluyendo `.env`, `backups/`, `node_modules/` y `data/`. Validar `docker compose -f docker-compose.prod.yml config --quiet` antes de ejecutar `docker compose -f docker-compose.prod.yml up -d --build`. Comprobar los cuatro servicios y probar administrador, técnicos, mapas y PWA. No usar `docker compose down -v`.
+
+Para habilitar temporalmente perfiles ficticios en la VPS: establecer `ENABLE_DEMO_LOGIN=true` en `.env` y ejecutar `docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate backend`; desactivarlo cuando concluyan las pruebas. El uso público de credenciales ficticias es inseguro para usuarios reales.
+
+**Contraseñas con `$`:** Docker Compose puede interpretar `$NOMBRE` como referencia a otra variable. En archivos `.env` puede utilizarse un valor entre comillas simples, por ejemplo `ADMIN_MASTER_PASSWORD='Ejemplo$Valor'`; en campos Compose, `$$` representa un dólar literal. No mostrar ni compartir el `.env` real.
+
+### Comprobaciones y límites de este paquete
+
+La corrección del error `MISSING_EXPORT SERVICE_AREA_MIDPOINT` y la validación de técnicos y administrador fueron reportadas como exitosas en Hostinger después de ajustar la configuración; el ZIP fuente recibido ya contiene el export de `SERVICE_AREA_MIDPOINT` y aquí se conserva. **No se ha probado este ZIP específico con los datos reales de la VPS ni se han incluido esos datos.** Los pagos y abonos son simulaciones.
+
+
+### Corrección del mapa (23-11-2026)
+
+El archivo `src/data/serviceArea.ts` incluye `SERVICE_AREA.bounds` con límites sur 4.480000, norte 4.950000, oeste -74.300000 y este -74.000000. `InteractiveMap.tsx` utiliza esos límites para inicializar Leaflet y evitar el panel en blanco por ausencia de `bounds`. Se mantiene la validación rectangular de cobertura ya presente en esta versión local.
+
+Para aplicar el cambio en Docker local, reconstruir el frontend con `docker compose up -d --build` desde la carpeta del proyecto (o usar el archivo Compose correspondiente a la instalación).

@@ -15,12 +15,12 @@ import {
   ActiveUserProfile
 } from './types';
 import { Header } from './components/Header';
+import { OpportunitiesPanel } from './components/OpportunitiesPanel';
 import { CategoryFilter } from './components/CategoryFilter';
 import { SearchBar } from './components/SearchBar';
 import { InteractiveMap } from './components/InteractiveMap';
 import { CollaboratorCard } from './components/CollaboratorCard';
 import { CollaboratorProfileModal } from './components/CollaboratorProfileModal';
-import { HireModal } from './components/HireModal';
 import { TrackingModal } from './components/TrackingModal';
 import { PrivateChatModal } from './components/PrivateChatModal';
 import { CollaboratorPortalModal } from './components/CollaboratorPortalModal';
@@ -34,15 +34,9 @@ import { CollaboratorInboxModal } from './components/CollaboratorInboxModal';
 import { TechnicianWorkspace } from './components/TechnicianWorkspace';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { ShieldCheck, Compass, Sparkles, Database } from 'lucide-react';
-import { api } from './services/api';
-import { 
-  initializeFirestoreData, 
-  subscribeToCollaborators, 
-  subscribeToContracts,
-  saveCollaboratorToFirestore,
-  saveContractToFirestore 
-} from './services/firebase';
+import { ShieldCheck, Compass, Sparkles, Database, ClipboardList, Wrench, AlertTriangle, MapPin, Zap, PaintRoller, House, Settings, ArrowRight, HardHat } from 'lucide-react';
+import { api, techSession } from './services/api';
+import { subscribeToCollaborators, subscribeToContracts } from './services/sync';
 
 export default function App() {
   // State
@@ -66,60 +60,84 @@ export default function App() {
     }
   }, [notifications]);
   const [userLocation, setUserLocation] = useState<LocationCoordinates>(MOCK_INITIAL_LOCATION);
-  const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(false);
+  const [isDatabaseConnected, setIsDatabaseConnected] = useState<boolean>(false);
+  const [demoBannerClosed, setDemoBannerClosed] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('multioficios_demo_banner_closed') === '1';
+    } catch {
+      return false;
+    }
+  });
 
-  // Sync with Firestore in real-time
+  // Enlace de invitación para técnicos: https://tu-dominio/#tecnicos abre el formulario de vinculación
   useEffect(() => {
-    // Seed initial data if Firestore collection is empty
-    initializeFirestoreData();
+    const openFromHash = () => {
+      if (window.location.hash === '#tecnicos') setIsColaboratorPortalOpen(true);
+    };
+    openFromHash();
+    window.addEventListener('hashchange', openFromHash);
+    return () => window.removeEventListener('hashchange', openFromHash);
+  }, []);
 
-    // Subscribe to real-time Collaborators updates
+  // Si la sesión de técnico venció (o nunca se inició en esta pestaña), el dispositivo vuelve al modo cliente
+  const resetToClientProfile = (reason: string) => {
+    techSession.clear();
+    sessionStorage.removeItem('multioficios_verified_demo_id');
+    const clientProfile: ActiveUserProfile = {
+      id: `client-${Math.random().toString(36).substring(2, 9)}`,
+      role: 'cliente',
+      name: 'Cliente MultiOficios',
+      phone: '+57 300 123 4567',
+    };
+    setActiveProfile(clientProfile);
+    try {
+      localStorage.setItem('multioficios_active_profile', JSON.stringify(clientProfile));
+    } catch {
+      // ignore
+    }
+    setNotifications((prev) => [
+      {
+        id: `notif-${Date.now()}`,
+        title: 'Sesión de técnico finalizada',
+        message: reason,
+        timestamp: 'Ahora mismo',
+        type: 'system',
+        read: false,
+      },
+      ...prev,
+    ]);
+  };
+
+  useEffect(() => {
+    const onExpired = () => {
+      const profile = JSON.parse(localStorage.getItem('multioficios_active_profile') || 'null');
+      if (profile?.role === 'colaborador' && sessionStorage.getItem('multioficios_verified_demo_id') === (profile.collaboratorId || profile.id)) return;
+      resetToClientProfile('Tu sesión de técnico venció. Entra de nuevo con tu contraseña desde el selector de perfil.');
+    };
+    window.addEventListener('multioficios_tech_auth_expired', onExpired);
+    return () => window.removeEventListener('multioficios_tech_auth_expired', onExpired);
+  }, []);
+
+  const closeColaboratorPortal = () => {
+    setIsColaboratorPortalOpen(false);
+    if (window.location.hash === '#tecnicos') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  };
+
+  // Sincronización en tiempo real con el servidor (PostgreSQL + Server-Sent Events)
+  useEffect(() => {
     const unsubscribeColabs = subscribeToCollaborators(
       (remoteColabs, isRemote) => {
-        if (remoteColabs && remoteColabs.length > 0) {
-          setCollaborators(remoteColabs);
-        }
-        if (isRemote) {
-          setIsFirebaseConnected(true);
-        }
+        if (remoteColabs) setCollaborators(remoteColabs);
+        if (isRemote) setIsDatabaseConnected(true);
       },
-      () => {
-        setIsFirebaseConnected(false);
-      }
+      () => setIsDatabaseConnected(false),
     );
 
-    // 1. Cargar contratos oficiales desde el servidor Express (fuente fiduciaria de verdad)
-    api.getContracts().then((serverContracts) => {
-      if (Array.isArray(serverContracts) && serverContracts.length > 0) {
-        setContracts(serverContracts);
-      }
-    }).catch(() => {});
-
-    // 2. Suscribirse a actualizaciones de Firestore como canal secundario
     const unsubscribeContracts = subscribeToContracts(
-      (remoteContracts) => {
-        if (remoteContracts && remoteContracts.length > 0) {
-          setContracts((prev) => {
-            const map = new Map<string, WorkContract>();
-            remoteContracts.forEach((c) => map.set(c.id, c));
-            prev.forEach((c) => {
-              const existing = map.get(c.id);
-              if (existing) {
-                // Preservar estado fiduciario del servidor
-                map.set(c.id, {
-                  ...existing,
-                  status: c.status || existing.status,
-                  escrowStatus: c.escrowStatus || existing.escrowStatus,
-                  paymentTransactionId: c.paymentTransactionId || existing.paymentTransactionId,
-                });
-              } else {
-                map.set(c.id, c);
-              }
-            });
-            return Array.from(map.values());
-          });
-        }
-      }
+      (remoteContracts) => setContracts(remoteContracts),
+      () => setIsDatabaseConnected(false),
     );
 
     return () => {
@@ -130,11 +148,16 @@ export default function App() {
 
   // Filters & View State
   const [selectedCategory, setSelectedCategory] = useState<string>('todos');
+  const [serviceCatalogCategory, setServiceCatalogCategory] = useState<string | null>(null);
+
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [radiusKm, setRadiusKm] = useState<number>(10);
   const [sortBy, setSortBy] = useState<string>('rating');
   const [availableTodayOnly, setAvailableTodayOnly] = useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<'split' | 'list' | 'map'>('split');
+  const [viewMode, setViewMode] = useState<'split' | 'list' | 'map'>('list');
+  const [mapRequested, setMapRequested] = useState(false);
+  const [publishNeedOpen, setPublishNeedOpen] = useState(false);
+  const openTechnicianMap = () => { setMapRequested(true); setViewMode('map'); window.setTimeout(() => document.getElementById('mf-servicios')?.scrollIntoView({ behavior: 'smooth' }), 80); };
   const [selectedColabId, setSelectedColabId] = useState<string | null>(null);
 
   // Modals
@@ -155,21 +178,29 @@ export default function App() {
   const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
   const [isInboxModalOpen, setIsInboxModalOpen] = useState<boolean>(false);
 
-  // Helper to open chat ensuring matched room ID
-  const handleOpenChatWithCollaborator = (colab: Collaborator, contractId?: string, directChatId?: string) => {
-    let resolvedContractId = contractId;
-    if (!resolvedContractId && !directChatId) {
-      const existingContract = contracts.find(
-        (c) => c.collaboratorId === colab.id && c.status !== 'finalizado' && c.status !== 'cancelado'
-      );
-      if (existingContract) {
-        resolvedContractId = existingContract.id;
-      }
-    }
+  // Contratación única: el catálogo inicia una solicitud real, no un contrato paralelo.
+  const handleStartUnifiedHire = (collaborator: Collaborator) => {
+    try {
+      sessionStorage.setItem('mo_hire_intent', JSON.stringify({
+        technicianId: collaborator.id,
+        technicianName: collaborator.name,
+        category: collaborator.category,
+        specialty: collaborator.specialtyTitle,
+      }));
+    } catch {}
+    setHireModalColab(null);
+    setProfileModalColab(null);
+    setPublishNeedOpen(true);
+    window.setTimeout(() => document.getElementById('mf-oportunidades')?.scrollIntoView({behavior:'smooth',block:'start'}), 100);
+  };
 
-    setChatModalColab(colab);
-    setChatModalContractId(resolvedContractId);
-    setChatModalDirectChatId(directChatId);
+  // Todas las conversaciones operativas se gestionan desde la solicitud autenticada.
+  // Los chats antiguos de contratos de demostración no se mezclan con mensajes privados.
+  const handleOpenChatWithCollaborator = (_colab: Collaborator, _contractId?: string, _directChatId?: string) => {
+    setIsTrackingModalOpen(false);
+    const target = activeProfile?.role === 'colaborador' ? 'mf-tech-opportunities' : 'mf-oportunidades';
+    document.getElementById(target)?.scrollIntoView({behavior:'smooth',block:'start'});
+    window.alert('El chat único está en Mis solicitudes / Tablero de oportunidades. Abre la solicitud y selecciona «Abrir conversación». Si todavía no tienes una solicitud, publícala primero. Los chats antiguos de contratos de demostración no se fusionan automáticamente.');
   };
 
   // Active User Profile (Remembers whether user is Cliente or Colaborador)
@@ -207,19 +238,46 @@ export default function App() {
   });
 
   const handleSelectProfile = (newProfile: ActiveUserProfile) => {
+    // La validación del modal acaba de finalizar. Guardar únicamente la sesión
+    // de demostración; los técnicos reales usan el token firmado del servidor.
+    if (newProfile.role === 'colaborador') {
+      const selected = collaborators.find(c => c.id === (newProfile.collaboratorId || newProfile.id));
+      if (selected?.isDemo) {
+        sessionStorage.setItem('multioficios_verified_demo_id', selected.id);
+      } else {
+        sessionStorage.removeItem('multioficios_verified_demo_id');
+      }
+    } else {
+      sessionStorage.removeItem('multioficios_verified_demo_id');
+    }
     const targetId = newProfile.id || (newProfile.role === 'colaborador' ? (newProfile.collaboratorId || 'colab-1') : `client-${Math.random().toString(36).substring(2, 9)}`);
     const enrichedProfile: ActiveUserProfile = {
       ...newProfile,
       id: targetId,
       collaboratorId: newProfile.role === 'colaborador' ? (newProfile.collaboratorId || targetId) : undefined,
     };
+    // La sesión de técnico solo existe mientras el perfil activo sea ese técnico
+    if (enrichedProfile.role !== 'colaborador') techSession.clear();
     setActiveProfile(enrichedProfile);
+    setMapRequested(false);
+    setViewMode('list');
     try {
       localStorage.setItem('multioficios_active_profile', JSON.stringify(enrichedProfile));
     } catch {
       // ignore
     }
   };
+
+  // Un perfil de técnico guardado de una visita anterior no entra sin contraseña: la sesión dura lo que la pestaña
+  useEffect(() => {
+    if (activeProfile.role !== 'colaborador' || techSession.get()) return;
+    const mine = collaborators.find((c) => c.id === (activeProfile.collaboratorId || activeProfile.id));
+    const demoVerified = mine?.isDemo &&
+      sessionStorage.getItem('multioficios_verified_demo_id') === mine.id;
+    if (mine && !demoVerified && !techSession.get()) {
+      resetToClientProfile('Para entrar como técnico debes iniciar sesión con tu contraseña.');
+    }
+  }, [collaborators, activeProfile]);
 
   // Calculate distance from user's current location using Haversine formula
   const collaboratorsWithCalculatedDistance = useMemo(() => {
@@ -296,7 +354,6 @@ export default function App() {
   const handleContractCreated = (newContract: WorkContract) => {
     // El contrato ya fue creado y certificado en el backend por HireModal
     setContracts((prev) => [newContract, ...prev]);
-    saveContractToFirestore(newContract).catch((e) => console.warn('Guardado en Firestore:', e));
 
     // Add automated notification
     const newNotif: NotificationItem = {
@@ -322,7 +379,9 @@ export default function App() {
     photoUrl?: string
   ) => {
     // Sincronizar con el backend Express
-    api.updateContractStatus(contractId, { status: nextStatus, note, photoUrl }).catch((e) =>
+    const actorId = activeProfile.role === 'colaborador' ? activeProfile.collaboratorId : activeProfile.id;
+    const adminToken = sessionStorage.getItem('multioficios_admin_token') || undefined;
+    api.updateContractStatus(contractId, { status: nextStatus, note, photoUrl, actorId }, adminToken).catch((e) =>
       console.warn('Sync status API:', e)
     );
 
@@ -340,7 +399,6 @@ export default function App() {
           status: nextStatus,
           progressUpdates: [...c.progressUpdates, newUpdate],
         };
-        saveContractToFirestore(updatedContract).catch((e) => console.warn('Guardado status en Firestore:', e));
         return updatedContract;
       })
     );
@@ -355,7 +413,6 @@ export default function App() {
       const res = await api.releaseEscrow(contractId, clientId, adminToken);
       if (res.ok && res.contract) {
         setContracts((prev) => prev.map((c) => (c.id === contractId ? res.contract : c)));
-        saveContractToFirestore(res.contract).catch(() => {});
 
         const releasedContract = res.contract;
         setNotifications((prev) => [
@@ -382,6 +439,22 @@ export default function App() {
     const contract = contracts.find((c) => c.id === contractId);
     if (!contract) return;
 
+    // El servidor recalcula y guarda la calificación promedio
+    api
+      .addReview(contract.collaboratorId, {
+        rating: stars,
+        comment: feedback,
+        clientId: contract.clientId,
+        clientName: contract.clientName,
+        serviceTitle:
+          contract.serviceType === 'jornal'
+            ? 'Jornal completo'
+            : contract.serviceType === 'por_horas' || contract.serviceType === 'horas'
+              ? 'Servicio por horas'
+              : 'Servicio por obra',
+      })
+      .catch((e) => console.warn('Reseña en el servidor:', e));
+
     setCollaborators((prev) =>
       prev.map((c) => {
         if (c.id !== contract.collaboratorId) return c;
@@ -407,14 +480,16 @@ export default function App() {
           reviewCount: total,
           reviews: [newReview, ...c.reviews],
         };
-        saveCollaboratorToFirestore(updatedColab).catch((e) => console.warn('Review en Firestore:', e));
         return updatedColab;
       })
     );
   };
 
   // Handler for registering/updating collaborator from portal (onboarding)
-  const handleRegisterCollaborator = (partial: Partial<Collaborator>) => {
+  const handleRegisterCollaborator = async (
+    partial: Partial<Collaborator>,
+    password: string,
+  ): Promise<{ ok: boolean; error?: string }> => {
     const newColab: Collaborator = {
       id: `colab-${Date.now()}`,
       name: partial.name || 'Técnico Postulante',
@@ -464,19 +539,28 @@ export default function App() {
       reviews: [],
     };
 
-    setCollaborators((prev) => [newColab, ...prev]);
-    saveCollaboratorToFirestore(newColab).catch((e) => console.warn('Nuevo colab en Firestore:', e));
-    api.syncCollaborator(newColab).catch((e) => console.warn('Sync colab en backend:', e));
+    // El servidor valida la contraseña, la cobertura y los datos; si lo rechaza, se muestra el motivo en el formulario
+    try {
+      await api.registerCollaborator(newColab, password);
+    } catch (e) {
+      return { ok: false, error: (e as Error).message || 'No se pudo completar el registro.' };
+    }
+    setCollaborators((prev) => [{ ...newColab, hasPassword: true }, ...prev]);
 
-    // Automatically set this device profile as the newly registered collaborator
-    handleSelectProfile({
-      role: 'colaborador',
-      collaboratorId: newColab.id,
-      name: newColab.name,
-      phone: newColab.phone,
-      avatar: newColab.avatar,
-      specialtyTitle: newColab.specialtyTitle,
-    });
+    // Con el registro aceptado, este dispositivo entra como el nuevo técnico (con su sesión)
+    try {
+      await api.technicianLogin(newColab.id, password);
+      handleSelectProfile({
+        role: 'colaborador',
+        collaboratorId: newColab.id,
+        name: newColab.name,
+        phone: newColab.phone,
+        avatar: newColab.avatar,
+        specialtyTitle: newColab.specialtyTitle,
+      });
+    } catch (e) {
+      console.warn('Registro aceptado, pero no se pudo iniciar la sesión automáticamente:', e);
+    }
 
     // Add alert in notifications feed for administrator attention
     const newNotif: NotificationItem = {
@@ -488,6 +572,7 @@ export default function App() {
       read: false,
     };
     setNotifications((prev) => [newNotif, ...prev]);
+    return { ok: true };
   };
 
   // Handler for administrator approving a candidate
@@ -506,7 +591,6 @@ export default function App() {
             isVerified: true,
             badges: c.badges.filter((b) => b !== 'En Auditoría').concat(['Verificado MultiOficios']),
           };
-          saveCollaboratorToFirestore(approved).catch((e) => console.warn('Aprobación en Firestore:', e));
           return approved;
         }
         return c;
@@ -532,6 +616,11 @@ export default function App() {
 
   // Handler for administrator rejecting a candidate
   const handleRejectCollaborator = (colabId: string) => {
+    const adminToken = sessionStorage.getItem('multioficios_admin_token') || undefined;
+    api.approveCollaborator(colabId, { approvalStatus: 'rechazado', isVerified: false }, adminToken).catch((e) =>
+      console.warn('Sync rechazo API:', e)
+    );
+
     setCollaborators((prev) =>
       prev.map((c) => {
         if (c.id === colabId) {
@@ -540,7 +629,6 @@ export default function App() {
             approvalStatus: 'rechazado' as const,
             isVerified: false,
           };
-          saveCollaboratorToFirestore(rejected).catch((e) => console.warn('Rechazo en Firestore:', e));
           return rejected;
         }
         return c;
@@ -564,11 +652,22 @@ export default function App() {
   };
 
   const handleToggleVerification = (colabId: string) => {
+    const current = collaborators.find((c) => c.id === colabId);
+    if (current) {
+      const adminToken = sessionStorage.getItem('multioficios_admin_token') || undefined;
+      api
+        .approveCollaborator(
+          colabId,
+          { approvalStatus: current.approvalStatus || 'aprobado', isVerified: !current.isVerified },
+          adminToken,
+        )
+        .catch((e) => console.warn('Sync verificación API:', e));
+    }
+
     setCollaborators((prev) =>
       prev.map((c) => {
         if (c.id === colabId) {
           const toggled = { ...c, isVerified: !c.isVerified };
-          saveCollaboratorToFirestore(toggled).catch((e) => console.warn('Toggle verificado en Firestore:', e));
           return toggled;
         }
         return c;
@@ -581,8 +680,8 @@ export default function App() {
     setCollaborators((prev) =>
       prev.map((c) => (c.id === updatedColab.id ? updatedColab : c))
     );
-    saveCollaboratorToFirestore(updatedColab).catch((e) => console.warn('Actualización en Firestore:', e));
-    api.syncCollaborator(updatedColab).catch((e) => console.warn('Sync colab update en backend:', e));
+    const adminToken = sessionStorage.getItem('multioficios_admin_token') || undefined;
+    api.syncCollaborator(updatedColab, adminToken).catch((e) => console.warn('Sync colab update en backend:', e));
 
     setNotifications((prev) => [
       {
@@ -599,11 +698,12 @@ export default function App() {
 
   // Handler for updating collaborator live availability (Disponible / En Obra / Pausado)
   const handleUpdateCollaboratorAvailability = (colabId: string, availability: Collaborator['availability']) => {
+    api.updateAvailability(colabId, availability).catch((e) => console.warn('Sync disponibilidad API:', e));
+
     setCollaborators((prev) =>
       prev.map((c) => {
         if (c.id === colabId) {
           const updated = { ...c, availability };
-          saveCollaboratorToFirestore(updated).catch(() => {});
           return updated;
         }
         return c;
@@ -704,6 +804,41 @@ export default function App() {
       {/* Offline Status Toast */}
       <OfflineIndicator />
 
+      {/* Aviso de plataforma en despliegue inicial */}
+      {!demoBannerClosed && (
+        <div className="bg-stone-900 text-stone-100 px-4 py-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs">
+          <span className="text-center">
+            <strong className="text-amber-400">Plataforma en despliegue inicial:</strong>{' '}
+            {collaborators.some((c) => c.isDemo)
+              ? 'los técnicos con la etiqueta DEMOSTRACIÓN y los pagos son de ejemplo; no se mueve dinero real.'
+              : 'los pagos son simulados; no se mueve dinero real.'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsColaboratorPortalOpen(true)}
+            className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-extrabold transition cursor-pointer active:scale-95"
+          >
+            ¿Eres técnico? Únete
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setDemoBannerClosed(true);
+              try {
+                sessionStorage.setItem('multioficios_demo_banner_closed', '1');
+              } catch {
+                // ignore
+              }
+            }}
+            className="text-stone-400 hover:text-white font-bold cursor-pointer"
+            aria-label="Cerrar aviso"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+
       {/* Header */}
       <Header
         userLocation={userLocation}
@@ -711,12 +846,19 @@ export default function App() {
         onOpenContractsClick={() => setIsHistoryModalOpen(true)}
         onOpenColaboratorPortalClick={() => setIsColaboratorPortalOpen(true)}
         onOpenAdminClick={handleOpenAdmin}
+        onOpenMapClick={openTechnicianMap}
         onOpenProfileModal={() => setIsProfileModalOpen(true)}
+        onSelectClientMode={() => {
+          if (activeProfile.role === 'cliente') return;
+          resetToClientProfile('Cambio voluntario a modo Cliente');
+          setMapRequested(false);
+          setViewMode('list');
+        }}
         onOpenInboxModal={() => setIsInboxModalOpen(true)}
         activeProfile={activeProfile}
         isAdminAuthenticated={isAdminAuthenticated}
         activeContractsCount={contracts.filter((c) => c.status !== 'finalizado').length}
-        isFirebaseConnected={isFirebaseConnected}
+        isDatabaseConnected={isDatabaseConnected}
         notifications={notifications}
         onMarkNotificationAsRead={(id) => {
           setNotifications((prev) =>
@@ -731,6 +873,21 @@ export default function App() {
 
       {/* View Switch: If active profile is a Technician, show the dedicated Technician Workspace */}
       {activeProfile.role === 'colaborador' ? (
+        <div className="w-full flex-1 mf-technician-page">
+          <section className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4">
+            <div className="mf-technician-hero rounded-3xl border border-blue-100 p-6 sm:p-10 shadow-sm">
+              <div className="relative z-10 max-w-xl">
+                <span className="text-orange-600 font-bold text-sm">MultiOficios · Modo Técnico</span>
+                <h1 className="text-3xl sm:text-5xl font-extrabold text-blue-950 leading-tight mt-3">Encuentra trabajos y <span className="text-orange-500">haz crecer tu negocio</span></h1>
+                <p className="text-blue-900 mt-4 text-base sm:text-lg">Consulta oportunidades, responde a tus clientes y gestiona tus servicios desde un solo lugar.</p>
+                <div className="flex flex-wrap gap-3 mt-5">
+                  <a href="#mf-tech-jobs" className="inline-flex items-center justify-center bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl px-6 py-3 min-h-12">Mis trabajos</a>
+                  <a href="#mf-tech-inbox" className="inline-flex items-center justify-center bg-white hover:bg-blue-50 border border-blue-700 text-blue-950 font-bold rounded-xl px-6 py-3 min-h-12">Mensajes</a>
+                </div>
+              </div>
+            </div>
+          </section>
+          <div id="mf-tech-workspace" className="scroll-mt-24">
         <TechnicianWorkspace
           activeProfile={activeProfile}
           collaborators={collaborators}
@@ -749,25 +906,58 @@ export default function App() {
             });
           }}
           onUpdateAvailability={handleUpdateCollaboratorAvailability}
-          onCreateSampleRequest={handleCreateSampleRequest}
         />
+          </div>
+          <section id="mf-tech-opportunities" className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pb-6 scroll-mt-24">
+            <OpportunitiesPanel technicianId={activeProfile.collaboratorId || activeProfile.id} technicianCategories={(() => { const t = collaborators.find(c => c.id === (activeProfile.collaboratorId || activeProfile.id)); return t ? [t.category, ...(t.secondaryCategories || [])] : []; })()} />
+          </section>
+        </div>
       ) : (
         <>
-          {/* Category Tabs & Assurance Banner */}
-          <CategoryFilter
-            categories={MOCK_CATEGORIES}
-            selectedCategory={selectedCategory}
-            onSelectCategory={(catId) => {
-              setSelectedCategory(catId);
-              if (catId === 'todos') {
-                setSearchQuery('');
-                setAvailableTodayOnly(false);
-              }
-            }}
-          />
-
+          <section className="mf-hero max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 pb-4" aria-label="Bienvenida a MultiOficios">
+            <div className="mf-hero-card mf-client-hero relative overflow-hidden rounded-3xl bg-white border border-blue-100 shadow-sm p-6 sm:p-9 lg:p-12">
+              <div className="relative z-10 max-w-2xl mf-client-hero-content">
+                <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold tracking-wide text-orange-600"><HardHat size={18}/> Soluciones rápidas, técnicos de confianza</span>
+                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-blue-950 mt-3 leading-tight">¿Qué necesitas <span className="text-orange-500">solucionar</span> hoy?</h1>
+                <p className="text-blue-900 mt-4 text-base sm:text-lg">Encuentra técnicos cerca de ti para emergencias, reparaciones y proyectos.</p>
+                <div className="flex flex-col sm:flex-row gap-3 mt-6">
+                  <button type="button" onClick={() => { setPublishNeedOpen(true); window.setTimeout(() => document.getElementById('mf-oportunidades')?.scrollIntoView({behavior:'smooth'}), 50); }} className="rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold px-6 py-3 min-h-12">+ Publicar una necesidad</button>
+                  <button type="button" onClick={openTechnicianMap} className="rounded-xl border border-blue-800 text-blue-950 bg-white hover:bg-blue-50 font-bold px-6 py-3 min-h-12 inline-flex items-center justify-center gap-2"><MapPin size={18}/> Ver técnicos en el mapa</button>
+                </div>
+              </div>
+              <aside className="mf-client-benefits relative z-10 hidden xl:flex flex-col gap-3 rounded-2xl border border-blue-100 bg-white/90 p-5 shadow-sm" aria-label="Beneficios de MultiOficios">
+                <span className="font-semibold text-blue-950">✓ Técnicos verificados</span>
+                <span className="font-semibold text-blue-950">⌖ Cercanos a tu ubicación</span>
+                <span className="font-semibold text-blue-950">⚡ Atención de urgencias</span>
+                <span className="text-xs text-blue-800">Pagos en modo demostración, sin movimientos reales.</span>
+              </aside>
+            </div>
+          </section>
+          <section className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pb-4" aria-label="Servicios principales">
+            <div className="bg-white border border-blue-100 rounded-2xl p-4 sm:p-6 shadow-sm">
+              <div className="mb-4"><h2 className="text-xl sm:text-2xl font-extrabold text-blue-950">Servicios por categoría</h2></div>
+              <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
+                {([{id:'construccion',name:'Construcción',Icon:House},{id:'plomeria',name:'Plomería',Icon:Wrench},{id:'electricidad',name:'Electricidad',Icon:Zap},{id:'pintura',name:'Pintura',Icon:PaintRoller},{id:'refrigeracion',name:'Equipos',Icon:Settings}] as const).map(({id,name,Icon}) => <button key={id} onClick={() => setServiceCatalogCategory(id)} className="min-h-24 rounded-xl border border-blue-100 hover:border-orange-400 hover:bg-orange-50 flex flex-col items-center justify-center gap-2 p-2 text-blue-950 text-xs sm:text-sm font-semibold"><Icon size={27} className="text-blue-700"/>{name}</button>)}
+                <button onClick={() => setServiceCatalogCategory('todos')} className="min-h-24 rounded-xl border border-blue-100 hover:border-orange-400 hover:bg-orange-50 flex flex-col items-center justify-center gap-2 p-2 text-blue-950 text-xs sm:text-sm font-semibold"><Compass size={27} className="text-blue-700"/>Ver todos</button>
+              </div>
+              {serviceCatalogCategory && <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50/50 p-4" aria-live="polite">
+                <div className="flex items-center justify-between gap-3 mb-3"><h3 className="font-bold text-blue-950">{serviceCatalogCategory === 'todos' ? 'Todos los servicios' : 'Servicios disponibles'}</h3><button type="button" onClick={() => setServiceCatalogCategory(null)} className="text-sm text-blue-800 underline">Cerrar</button></div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {Object.entries({construccion:['Albañilería','Remodelaciones','Instalación de pisos'],plomeria:['Reparación de fugas','Destape de tuberías','Instalación de grifería'],electricidad:['Instalaciones eléctricas','Reparación de tomacorrientes','Iluminación'],pintura:['Pintura interior y exterior','Resanes','Impermeabilización'],refrigeracion:['Mantenimiento de lavadoras','Reparación de neveras','Reparación de equipos']} as Record<string,string[]>).filter(([id])=>serviceCatalogCategory==='todos'||id===serviceCatalogCategory).flatMap(([id,services])=>services.map(service=><button key={id+service} type="button" onClick={()=>{setSearchQuery(service);setSelectedCategory(id);document.getElementById('mf-servicios')?.scrollIntoView({behavior:'smooth'})}} className="text-left rounded-lg bg-white border border-blue-100 p-3 hover:border-orange-400 text-blue-950">{service}</button>))}
+                </div>
+                <p className="text-xs text-blue-800 mt-3">Selecciona un servicio para buscar técnicos relacionados en la lista. El mapa se abre únicamente con «Ver técnicos en el mapa».</p>
+              </div>}
+            </div>
+          </section>
+          <section id="mf-oportunidades" className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-5 scroll-mt-24">
+            <div className="rounded-2xl bg-white border border-slate-200 shadow-sm">
+              <div className="px-2 sm:px-4 py-4"><OpportunitiesPanel technicianId={activeProfile?.role === 'colaborador' ? activeProfile.collaboratorId : undefined} publishOpen={publishNeedOpen} onTogglePublish={() => setPublishNeedOpen(v => !v)}/></div>
+            </div>
+          </section>
+          <div id="mf-servicios" className="scroll-mt-24" />
+          {/* El catálogo resumido se muestra arriba. Los filtros avanzados permanecen disponibles en la búsqueda. */}
           {/* Search, Radius Filter, and View Mode Switches */}
-          <SearchBar
+          {mapRequested && <SearchBar
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             radiusKm={radiusKm}
@@ -777,7 +967,7 @@ export default function App() {
             availableTodayOnly={availableTodayOnly}
             onToggleAvailableToday={() => setAvailableTodayOnly(!availableTodayOnly)}
             viewMode={viewMode}
-            onViewModeChange={setViewMode}
+            onViewModeChange={(mode) => { if (mode === 'map' || mode === 'split') setMapRequested(true); setViewMode(mode); }}
             resultsCount={filteredCollaborators.length}
             onResetFilters={() => {
               setSelectedCategory('todos');
@@ -786,12 +976,20 @@ export default function App() {
               setSortBy('rating');
               setAvailableTodayOnly(false);
             }}
-          />
+          />}
+          {mapRequested && (
+            <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 flex justify-end pb-2">
+              <button type="button" onClick={() => { setMapRequested(false); setViewMode('list'); }}
+                className="rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-bold text-blue-900 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
+                Cerrar mapa ↑
+              </button>
+            </div>
+          )}
 
           {/* Main Content Layout */}
           <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4">
             {/* Split View (Default): Side-by-side Cards and Interactive Map */}
-            {viewMode === 'split' && (
+            {mapRequested && viewMode === 'split' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                 {/* Left column: Collaborators list */}
                 <div className="lg:col-span-6 space-y-4 max-h-[calc(100vh-250px)] overflow-y-auto pr-1">
@@ -811,7 +1009,7 @@ export default function App() {
                         isSelected={selectedColabId === collaborator.id}
                         onSelect={() => setSelectedColabId(collaborator.id)}
                         onViewProfile={() => setProfileModalColab(collaborator)}
-                        onHire={() => setHireModalColab(collaborator)}
+                        onHire={() => handleStartUnifiedHire(collaborator)}
                         onStartChat={() => handleOpenChatWithCollaborator(collaborator)}
                       />
                     ))
@@ -830,7 +1028,7 @@ export default function App() {
                       const el = document.getElementById(`card-colab-${colab.id}`);
                       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }}
-                    onHireCollaborator={(colab) => setHireModalColab(colab)}
+                    onHireCollaborator={handleStartUnifiedHire}
                   />
                 </div>
               </div>
@@ -846,7 +1044,7 @@ export default function App() {
                     isSelected={selectedColabId === collaborator.id}
                     onSelect={() => setSelectedColabId(collaborator.id)}
                     onViewProfile={() => setProfileModalColab(collaborator)}
-                    onHire={() => setHireModalColab(collaborator)}
+                    onHire={() => handleStartUnifiedHire(collaborator)}
                     onStartChat={() => handleOpenChatWithCollaborator(collaborator)}
                   />
                 ))}
@@ -854,7 +1052,7 @@ export default function App() {
             )}
 
             {/* Full Map View */}
-            {viewMode === 'map' && (
+            {mapRequested && viewMode === 'map' && (
               <div className="h-[calc(100vh-230px)] w-full rounded-2xl overflow-hidden shadow-xs border border-stone-200">
                 <InteractiveMap
                   userLocation={userLocation}
@@ -865,7 +1063,7 @@ export default function App() {
                     setSelectedColabId(colab.id);
                     setProfileModalColab(colab);
                   }}
-                  onHireCollaborator={(colab) => setHireModalColab(colab)}
+                  onHireCollaborator={handleStartUnifiedHire}
                 />
               </div>
             )}
@@ -879,28 +1077,10 @@ export default function App() {
         <CollaboratorProfileModal
           collaborator={profileModalColab}
           onClose={() => setProfileModalColab(null)}
-          onHire={(colab) => {
-            setProfileModalColab(null);
-            setHireModalColab(colab);
-          }}
+          onHire={handleStartUnifiedHire}
           onStartChat={(colab) => {
             setProfileModalColab(null);
             handleOpenChatWithCollaborator(colab);
-          }}
-        />
-      )}
-
-      {/* 2. Hire with Escrow Modal */}
-      {hireModalColab && (
-        <HireModal
-          collaborator={hireModalColab}
-          userLocation={userLocation}
-          onClose={() => setHireModalColab(null)}
-          onSuccess={handleContractCreated}
-          clientProfile={{
-            id: activeProfile.id,
-            name: activeProfile.name,
-            phone: activeProfile.phone,
           }}
         />
       )}
@@ -922,21 +1102,6 @@ export default function App() {
             if (colab) {
               handleOpenChatWithCollaborator(colab, contract.id, `contract_${contract.id}`);
             }
-          }}
-        />
-      )}
-
-      {/* 4. Private Chat Modal (E2EE with real-time Cloud Firestore sync) */}
-      {chatModalColab && (
-        <PrivateChatModal
-          collaborator={chatModalColab}
-          contractId={chatModalContractId}
-          directChatId={chatModalDirectChatId}
-          activeProfile={activeProfile}
-          onClose={() => {
-            setChatModalColab(null);
-            setChatModalContractId(undefined);
-            setChatModalDirectChatId(undefined);
           }}
         />
       )}
@@ -971,7 +1136,7 @@ export default function App() {
       {/* 5. Colaborator Portal (Ofrecer mis servicios - Vinculación de Nuevos Colaboradores) */}
       {isColaboratorPortalOpen && (
         <CollaboratorPortalModal
-          onClose={() => setIsColaboratorPortalOpen(false)}
+          onClose={closeColaboratorPortal}
           onRegisterCollaborator={handleRegisterCollaborator}
           onOpenAdminPanel={handleOpenAdmin}
           userLocation={userLocation}

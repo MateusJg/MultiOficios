@@ -27,8 +27,8 @@ export const INITIAL_COLLABORATORS: Collaborator[] = [
     name: 'Carlos Eduardo Mendoza',
     avatar: 'https://images.unsplash.com/photo-1540569014015-19a7be504e3a?w=300&auto=format&fit=crop&q=80',
     specialtyTitle: 'Técnico de Plomería e Hidráulica',
-    category: 'plomeria',
-    secondaryCategories: ['albanileria'],
+    category: 'Plomería y gas',
+    secondaryCategories: ['Construcción y obras civiles'],
     location: {
       lat: 4.6395,
       lng: -74.1420,
@@ -62,7 +62,7 @@ export const INITIAL_COLLABORATORS: Collaborator[] = [
         title: 'Remodelación de acometida y tuberías PVC',
         description: 'Cambio integral de tubería de hierro galvanizado por termofusión.',
         imageUrl: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=500&auto=format&fit=crop&q=80',
-        category: 'plomeria',
+        category: 'Plomería y gas',
         completionDate: 'Febrero 2026',
       }
     ],
@@ -84,7 +84,7 @@ export const INITIAL_COLLABORATORS: Collaborator[] = [
     name: 'Javier Orlando Herrera',
     avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80',
     specialtyTitle: 'Técnico Electricista Conte & Retie',
-    category: 'electricidad',
+    category: 'Electricidad e iluminación',
     secondaryCategories: [],
     location: {
       lat: 4.6310,
@@ -121,8 +121,8 @@ export const INITIAL_COLLABORATORS: Collaborator[] = [
     name: 'Wilson Dario Garzón',
     avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300&auto=format&fit=crop&q=80',
     specialtyTitle: 'Técnico de Lavadoras y Secadoras',
-    category: 'lavadoras',
-    secondaryCategories: ['neveras'],
+    category: 'Refrigeración y electrodomésticos',
+    secondaryCategories: ['Refrigeración y electrodomésticos'],
     location: {
       lat: 4.6420,
       lng: -74.1480,
@@ -158,7 +158,7 @@ export const INITIAL_COLLABORATORS: Collaborator[] = [
     name: 'Hector Fabio Ramírez',
     avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=300&auto=format&fit=crop&q=80',
     specialtyTitle: 'Técnico en Refrigeración y Neveras',
-    category: 'neveras',
+    category: 'Refrigeración y electrodomésticos',
     secondaryCategories: [],
     location: {
       lat: 4.6290,
@@ -195,8 +195,8 @@ export const INITIAL_COLLABORATORS: Collaborator[] = [
     name: 'José Ignacio Beltrán',
     avatar: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=300&auto=format&fit=crop&q=80',
     specialtyTitle: 'Maestro de Obra y Albañilería',
-    category: 'albanileria',
-    secondaryCategories: ['pintura'],
+    category: 'Construcción y obras civiles',
+    secondaryCategories: ['Pintura y acabados'],
     location: {
       lat: 4.6360,
       lng: -74.1390,
@@ -232,8 +232,8 @@ export const INITIAL_COLLABORATORS: Collaborator[] = [
     name: 'Mauricio Silva Osorio',
     avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=300&auto=format&fit=crop&q=80',
     specialtyTitle: 'Pintor Profesional y Estuco Plástico',
-    category: 'pintura',
-    secondaryCategories: ['albanileria'],
+    category: 'Pintura y acabados',
+    secondaryCategories: ['Construcción y obras civiles'],
     location: {
       lat: 4.6410,
       lng: -74.1520,

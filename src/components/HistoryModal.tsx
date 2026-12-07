@@ -1,187 +1,59 @@
-import React, { useState } from 'react';
-import { 
-  X, 
-  Briefcase, 
-  Clock, 
-  CheckCircle2, 
-  AlertCircle, 
-  MapPin, 
-  ChevronRight, 
-  DollarSign, 
-  Lock,
-  Calendar,
-  Filter
-} from 'lucide-react';
-import { WorkContract, ActiveUserProfile } from '../types';
+import React, {useCallback, useEffect, useState} from 'react';
+import {Briefcase, X, MapPin, Filter, RefreshCw} from 'lucide-react';
+import {ActiveUserProfile} from '../types';
+import {techSession} from '../services/api';
 
-interface HistoryModalProps {
-  contracts: WorkContract[];
-  onClose: () => void;
-  onSelectContract: (contractId: string) => void;
-  activeProfile?: ActiveUserProfile;
-}
+type Need = {id:string;title:string;description:string;clientName?:string;category:string;sector:string;status:string;selectedTechnicianId?:string};
+type Row = {need:Need;technicianName?:string;technicianSpecialty?:string};
+const ended=(status:string)=>['finalizada','finalizado','cancelada','cancelado'].includes(status.toLowerCase());
+const statusLabel=(s:string)=>s==='Propuesta aceptada'?'Contratado':s;
 
-export const HistoryModal: React.FC<HistoryModalProps> = ({
-  contracts,
-  onClose,
-  onSelectContract,
-  activeProfile,
-}) => {
-  const [filter, setFilter] = useState<'todas' | 'activas' | 'finalizadas'>('todas');
-
-  const userFilteredContracts = contracts.filter((c) => {
-    if (!activeProfile || activeProfile.role === 'admin') return true;
-    if (activeProfile.role === 'colaborador') {
-      const colabTargetId = activeProfile.collaboratorId || activeProfile.id;
-      return c.collaboratorId === colabTargetId;
-    }
-    // Rol Cliente: mostrar exclusivamente los contratos del cliente activo
-    return activeProfile.id ? c.clientId === activeProfile.id : true;
-  });
-
-  const filtered = userFilteredContracts.filter((c) => {
-    if (filter === 'activas') return c.status !== 'finalizado' && c.status !== 'cancelado';
-    if (filter === 'finalizadas') return c.status === 'finalizado';
-    return true;
-  });
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'fondos_en_custodia':
-        return <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full">Fondos en Custodia</span>;
-      case 'en_camino':
-        return <span className="bg-sky-100 text-sky-800 text-[10px] font-bold px-2 py-0.5 rounded-full">Técnico en Camino</span>;
-      case 'en_ejecucion':
-        return <span className="bg-indigo-100 text-indigo-800 text-[10px] font-bold px-2 py-0.5 rounded-full">En Ejecución</span>;
-      case 'revision_calidad':
-        return <span className="bg-purple-100 text-purple-800 text-[10px] font-bold px-2 py-0.5 rounded-full">Revisión de Calidad</span>;
-      case 'finalizado':
-        return <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full">Labor Finalizada ✓</span>;
-      default:
-        return <span className="bg-stone-100 text-stone-800 text-[10px] font-bold px-2 py-0.5 rounded-full">{status}</span>;
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
-      <div 
-        className="relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-stone-200 overflow-hidden my-6 flex flex-col max-h-[85vh]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="bg-stone-900 text-white p-5 sm:p-6 flex items-center justify-between border-b border-stone-800">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-600 flex items-center justify-center text-white shadow-md shadow-amber-600/30">
-              <Briefcase className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-lg font-black text-white">Historial de Obras y Servicios</h3>
-              <p className="text-xs text-stone-400">
-                Registro de contratos por jornal o labor con trazabilidad de fondos y actas de entrega
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Filter bar */}
-        <div className="flex items-center gap-2 p-3.5 bg-stone-50 border-b border-stone-200 px-6">
-          <Filter className="w-3.5 h-3.5 text-stone-400" />
-          <span className="text-xs font-bold text-stone-500 mr-2">Filtrar:</span>
-          <button
-            onClick={() => setFilter('todas')}
-            className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-              filter === 'todas'
-                ? 'bg-amber-600 text-white'
-                : 'bg-white text-stone-700 hover:bg-stone-100 border border-stone-200'
-            }`}
-          >
-            Todas ({contracts.length})
-          </button>
-          <button
-            onClick={() => setFilter('activas')}
-            className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-              filter === 'activas'
-                ? 'bg-amber-600 text-white'
-                : 'bg-white text-stone-700 hover:bg-stone-100 border border-stone-200'
-            }`}
-          >
-            En Curso ({contracts.filter((c) => c.status !== 'finalizado').length})
-          </button>
-          <button
-            onClick={() => setFilter('finalizadas')}
-            className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-              filter === 'finalizadas'
-                ? 'bg-amber-600 text-white'
-                : 'bg-white text-stone-700 hover:bg-stone-100 border border-stone-200'
-            }`}
-          >
-            Finalizadas ({contracts.filter((c) => c.status === 'finalizado').length})
-          </button>
-        </div>
-
-        {/* Contracts List */}
-        <div className="p-5 overflow-y-auto flex-1 space-y-3.5">
-          {filtered.length === 0 ? (
-            <div className="text-center py-12 text-stone-400">
-              <Briefcase className="w-12 h-12 mx-auto mb-2 opacity-40" />
-              <p className="text-xs">No hay contratos registrados en esta categoría.</p>
-            </div>
-          ) : (
-            filtered.map((contract) => (
-              <div
-                key={contract.id}
-                onClick={() => onSelectContract(contract.id)}
-                className="p-4 rounded-2xl bg-white border border-stone-200 hover:border-amber-400 hover:shadow-md transition cursor-pointer flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-bold text-amber-600">
-                      {contract.orderNumber}
-                    </span>
-                    <span className="text-xs font-bold text-stone-900">
-                      {contract.collaboratorName}
-                    </span>
-                    {getStatusBadge(contract.status)}
-                  </div>
-                  <p className="text-xs text-stone-600 line-clamp-1">
-                    {contract.workDescription}
-                  </p>
-                  <div className="flex items-center gap-3 text-[11px] text-stone-400 pt-0.5">
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3 h-3" /> {contract.scheduledDate}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <MapPin className="w-3 h-3" /> {contract.location?.address || 'Bogotá D.C.'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
-                  <div className="text-right">
-                    <div className="text-sm font-black text-stone-900">
-                      ${contract.totalAmount.toLocaleString('es-CO')}
-                    </div>
-                    <div className="text-[10px] text-stone-400 flex items-center gap-1 justify-end">
-                      <Lock className="w-2.5 h-2.5 text-amber-600" />
-                      <span>{contract.escrowStatus === 'liberado_al_colaborador' ? 'Pago dispersado' : 'En custodia'}</span>
-                    </div>
-                  </div>
-
-                  <div className="w-8 h-8 rounded-xl bg-stone-50 flex items-center justify-center text-stone-400 hover:text-stone-900 hover:bg-stone-100">
-                    <ChevronRight className="w-4 h-4" />
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-    </div>
-  );
+export const HistoryModal: React.FC<{activeProfile?:ActiveUserProfile;onClose:()=>void;contracts?:unknown[];onSelectContract?:(id:string)=>void}> = ({activeProfile,onClose})=>{
+ const [filter,setFilter]=useState<'todas'|'activas'|'finalizadas'>('todas');
+ const [rows,setRows]=useState<Row[]>([]);
+ const [expanded,setExpanded]=useState('');
+ const [loading,setLoading]=useState(true);
+ const [error,setError]=useState('');
+ const isTech=activeProfile?.role==='colaborador';
+ const technicianId=isTech?(activeProfile?.collaboratorId||activeProfile?.id||''):'';
+ const reload=useCallback(async()=>{
+  setLoading(true);setError('');
+  try{
+   const response=await fetch('/api/necesidades');
+   if(!response.ok)throw Error('No se pudieron consultar los trabajos');
+   const needs:Need[]=await response.json();
+   const selected=needs.filter(n=>!!n.selectedTechnicianId);
+   if(isTech){
+    if(!technicianId||!techSession.get()){setRows([]);setError('Inicia sesión como técnico para consultar tus trabajos.');return;}
+    const mine=selected.filter(n=>n.selectedTechnicianId===technicianId);
+    const verified=await Promise.all(mine.map(async need=>{
+     const r=await fetch(`/api/necesidades/${encodeURIComponent(need.id)}/mi-estado?technicianId=${encodeURIComponent(technicianId)}`,{headers:{Authorization:`Bearer ${techSession.get()}`}});
+     return r.ok&&(await r.json()).selected?{need}:null;
+    }));
+    setRows(verified.filter((r):r is Row=>r!==null));
+   }else if(activeProfile?.role==='cliente'){
+    const owned=selected.filter(n=>{try{return !!localStorage.getItem('mo_need_'+n.id);}catch{return false;}});
+    const verified=await Promise.all(owned.map(async need=>{
+     const token=localStorage.getItem('mo_need_'+need.id)||'';
+     const r=await fetch(`/api/necesidades/${encodeURIComponent(need.id)}/gestion`,{headers:{'X-Need-Token':token}});
+     if(!r.ok)return null;
+     const d=await r.json();
+     const interest=(d.interests||[]).find((i:{technicianId:string})=>i.technicianId===need.selectedTechnicianId);
+     return {need,technicianName:interest?.technician?.name||'Técnico contratado',technicianSpecialty:interest?.technician?.specialtyTitle||''};
+    }));
+    setRows(verified.filter((r):r is Row=>r!==null));
+   }else{setRows([]);setError('Selecciona el Modo Cliente o inicia sesión como técnico para consultar tus trabajos reales.');}
+  }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}
+ },[activeProfile?.role,technicianId]);
+ useEffect(()=>{reload();},[reload]);
+ const filtered=rows.filter(({need})=>filter==='todas'||(filter==='finalizadas'?ended(need.status):!ended(need.status)));
+ return <div className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 flex items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true" aria-label="Historial de Obras y Servicios">
+  <div className="w-full max-w-3xl bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]" >
+   <div className="bg-blue-950 text-white p-5 flex justify-between items-center gap-3"><div className="flex gap-3 items-center"><span className="rounded-xl bg-orange-500 p-2"><Briefcase size={22}/></span><div><h3 className="text-lg font-black">Historial de Obras y Servicios</h3><p className="text-xs text-blue-100">Solo solicitudes reales con propuestas aceptadas; sin contratos ni pagos de demostración.</p></div></div><button type="button" onClick={onClose} aria-label="Cerrar historial" className="rounded-full bg-white/10 p-2 hover:bg-white/20"><X size={20}/></button></div>
+   <div className="flex flex-wrap items-center gap-2 p-4 bg-slate-50 border-b"><Filter size={16}/><span className="text-xs font-bold">Filtrar:</span>{([['todas',`Todas (${rows.length})`],['activas',`En curso (${rows.filter(r=>!ended(r.need.status)).length})`],['finalizadas',`Finalizadas (${rows.filter(r=>ended(r.need.status)).length})`]] as const).map(([key,label])=><button key={key} type="button" onClick={()=>{setFilter(key);setExpanded('');}} className={`rounded-lg px-3 py-2 text-xs font-bold ${filter===key?'bg-orange-500 text-white':'bg-white text-blue-950 border border-blue-100'}`}>{label}</button>)}<button type="button" onClick={reload} aria-label="Actualizar historial" className="ml-auto rounded-lg border p-2"><RefreshCw size={15}/></button></div>
+   <div className="overflow-y-auto p-4 sm:p-5 space-y-3">{loading&&<p role="status">Cargando trabajos reales…</p>}{error&&<p role="alert" className="bg-red-50 text-red-800 p-3 rounded-lg">{error}</p>}{!loading&&!error&&filtered.length===0&&<p className="text-slate-500 text-sm py-8 text-center">No hay trabajos reales registrados en esta categoría.</p>}
+   {!loading&&filtered.map(({need,technicianName,technicianSpecialty})=><article key={need.id} className="border border-blue-100 rounded-2xl p-4 bg-white space-y-2"><div className="flex justify-between gap-2 items-start"><div><h4 className="font-bold text-blue-950">{need.title}</h4><p className="text-xs text-slate-600">{isTech?`Cliente: ${need.clientName||'No informado'}`:`Técnico: ${technicianName||'Contratado'}`}</p></div><span className="rounded-full bg-blue-50 text-blue-900 px-3 py-1 text-xs">{statusLabel(need.status)}</span></div><p className="text-xs text-slate-600 flex gap-1 items-center"><MapPin size={13}/>{need.category} · {need.sector}</p><button type="button" onClick={()=>setExpanded(expanded===need.id?'':need.id)} className="rounded-lg bg-blue-950 text-white px-4 py-2 text-sm">{expanded===need.id?'Cerrar detalles':'Ver detalles'}</button>{expanded===need.id&&<div className="rounded-xl bg-slate-50 p-3 text-sm space-y-2"><p><b>Trabajo:</b> {need.description}</p><p><b>Estado:</b> {need.status}</p><p><b>Cliente:</b> {need.clientName||'No informado'}</p>{!isTech&&<p><b>Técnico:</b> {technicianName}{technicianSpecialty?` · ${technicianSpecialty}`:''}</p>}<p className="text-xs text-slate-600">Para chatear o gestionar el avance, abre este trabajo desde «Mis trabajos» o «Mis solicitudes».</p></div>}</article>)}
+   </div>
+  </div>
+ </div>;
 };

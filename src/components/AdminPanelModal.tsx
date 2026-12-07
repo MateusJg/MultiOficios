@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   X, 
   ShieldCheck, 
@@ -40,6 +40,11 @@ import {
   Image as ImageIcon
 } from 'lucide-react';
 import { Collaborator, WorkContract } from '../types';
+import { DockerArchitectureModal } from './DockerArchitectureModal';
+import { AdminAgilityPanel } from './AdminAgilityPanel';
+import { AdminTrustDashboard } from './AdminTrustDashboard';
+import { AdminControlCenter } from './AdminControlCenter';
+import { api } from '../services/api';
 
 interface AdminPanelModalProps {
   collaborators: Collaborator[];
@@ -206,210 +211,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setEditingColab(null);
   };
 
-  // Docker architecture sub-tab & clipboard
-  const [dockerSubTab, setDockerSubTab] = useState<'estructura' | 'dockerfiles' | 'docker' | 'backend' | 'migraciones' | 'hostinger'>('estructura');
-  const [dockerCopiedKey, setDockerCopiedKey] = useState<string | null>(null);
-
-  const copyToClipboard = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setDockerCopiedKey(key);
-    setTimeout(() => setDockerCopiedKey(null), 2000);
-  };
-
-  const downloadFile = (filename: string, content: string) => {
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
-  const frontendDockerfileSnippet = `FROM nginx:alpine
-
-COPY . /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-
-EXPOSE 80
-
-CMD ["nginx", "-g", "daemon off;"]`;
-
-  const backendDockerfileSnippet = `FROM python:3.11-slim
-
-WORKDIR /app
-
-# Instalar dependencias del sistema requeridas para SQLite y utilidades
-RUN apt-get update && apt-get install -y --no-install-recommends \\
-    sqlite3 \\
-    curl \\
-    && rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY . .
-
-# Directorio de datos para persistencia SQLite
-RUN mkdir -p /app/datos
-
-EXPOSE 5000
-
-ENV FLASK_APP=app.py
-ENV PYTHONUNBUFFERED=1
-
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "3", "--timeout", "120", "app:app"]`;
-
-  const dockerComposeSnippet = `services:
-  # 1. Frontend Web (HTML5, Vanilla JS & Tailwind CSS)
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    container_name: multioficios_frontend
-    restart: always
-    ports:
-      - "\${FRONTEND_PORT:-80}:80"
-    depends_on:
-      - backend
-    environment:
-      - API_URL=http://backend:5000/api
-    networks:
-      - multioficios_network
-
-  # 2. Backend API Microservicio (Node.js + Express + TypeScript - Opción A)
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: multioficios_backend
-    restart: always
-    ports:
-      - "\${BACKEND_PORT:-5000}:5000"
-    volumes:
-      - ./datos:/app/datos
-    environment:
-      - NODE_ENV=production
-      - PORT=5000
-      - SECRET_KEY=MultiOficios_SuperSecret_JwtKey_2026
-      - ESCROW_GATEWAY=epayco_sandbox
-    networks:
-      - multioficios_network
-
-networks:
-  multioficios_network:
-    driver: bridge
-
-volumes:
-  datos_volume:
-    driver: local`;
-
-  const expressAppSnippet = `import express, { Request, Response } from 'express';
-import cors from 'cors';
-
-const app = express();
-const PORT = process.env.PORT || 5000;
-
-app.use(cors());
-app.use(express.json());
-
-// 1. Health check & Diagnostics
-app.get('/api/health', (req: Request, res: Response) => {
-  res.json({
-    status: 'healthy',
-    microservice: 'MultiOficios Node.js + Express (Opción A)',
-    runtime: \`Node.js \${process.version}\`,
-    version: '1.0.0'
-  });
-});
-
-// 2. Obtener colaboradores por geolocalización y radio (Haversine en TypeScript)
-app.get('/api/colaboradores', (req: Request, res: Response) => {
-  const lat = parseFloat(req.query.lat as string || '4.6345');
-  const lng = parseFloat(req.query.lng as string || '-74.1458');
-  const radiusKm = parseFloat(req.query.radius_km as string || '25.0');
-  const category = (req.query.category as string) || 'todos';
-
-  const results = getColaboradoresWithinRadius(lat, lng, radiusKm, category);
-  res.json({ total: results.length, radio_km: radiusKm, colaboradores: results });
-});
-
-// 3. Crear contrato de obra con pago en custodia (Escrow)
-app.post('/api/obras/contratar', (req: Request, res: Response) => {
-  const data = req.body;
-  const nuevaObra = {
-    id: \`obra-\${Date.now()}\`,
-    cliente_id: data.cliente_id,
-    colaborador_id: data.colaborador_id,
-    descripcion: data.descripcion,
-    monto_total: data.monto_total,
-    estado: 'fondos_en_custodia'
-  };
-  guardarObra(nuevaObra);
-  res.status(201).json({ mensaje: 'Contrato creado. Fondos retenidos en custodia.', obra: nuevaObra });
-});
-
-// 4. Liberación de fondos Escrow al técnico
-app.post('/api/obras/:id/liberar-pago', (req: Request, res: Response) => {
-  const obra = actualizarEstadoObra(req.params.id, 'finalizado');
-  res.json({ mensaje: 'Acta aprobada. Pago dispersado al técnico.', status: 'liberado', obra });
-});
-
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(\`[MultiOficios Backend] Node.js + Express en puerto \${PORT}\`);
-});`;
-
-  const migrationsSnippet = `# =======================================================
-# MultiOficios: Gestión de Migraciones de Base de Datos (SQLite)
-# =======================================================
-
-# Método 1: Utilizando Flask-Migrate (Alembic)
-export FLASK_APP=backend/app.py
-
-# 1. Inicializar el directorio de migraciones (primera vez)
-flask db init
-
-# 2. Generar migración automática tras cambiar modelos en models.py
-flask db migrate -m "Agregar columnas de clasificacion ARL y huella digital"
-
-# 3. Aplicar las migraciones a la base de datos SQLite en producción
-flask db upgrade
-
-# 4. En caso de necesitar revertir una versión anterior
-flask db downgrade
-
-# Método 2: Backup manual antes de cada migración
-cp datos/multioficios.db datos/backups/multioficios_\$(date +%Y%m%d_%H%M%S).db`;
-
-  const hostingerSnippet = `# =======================================================
-# Guía Paso a Paso para Desplegar MultiOficios en Hostinger VPS
-# =======================================================
-
-# Paso 1: Conectarse por SSH a tu servidor Hostinger VPS
-ssh root@tu-ip-hostinger.com
-
-# Paso 2: Instalar Docker y Docker Compose en Ubuntu/Debian
-apt update && apt upgrade -y
-apt install -y docker.io docker-compose git nginx certbot python3-certbot-nginx
-systemctl enable --now docker
-
-# Paso 3: Clonar el repositorio del proyecto
-git clone https://github.com/tu-usuario/multioficios-app.git /var/www/multioficios
-cd /var/www/multioficios
-
-# Paso 4: Levantar los contenedores de Microservicios con Docker Compose
-docker-compose up -d --build
-
-# Paso 5: Verificar que los contenedores estén corriendo
-docker-compose ps
-# multioficios_frontend   Up   0.0.0.0:80->80/tcp
-# multioficios_backend    Up   0.0.0.0:5000->5000/tcp
-
-# Paso 6: Configurar Dominio y Certificado SSL Gratuito (HTTPS con Let's Encrypt)
-certbot --nginx -d tu-dominio-multioficios.com`;
-
   // Financial calculations
   const totalEscrowVolume = contracts.reduce((acc, c) => acc + c.totalAmount, 0);
   const activeEscrowHeld = contracts
@@ -433,18 +234,46 @@ certbot --nginx -d tu-dominio-multioficios.com`;
     }
   };
 
+  // Restablecer la contraseña de un técnico (la nueva se muestra una sola vez)
+  const [passwordReset, setPasswordReset] = useState<{ id: string; name: string; password?: string; error?: string } | null>(null);
+  const [resettingId, setResettingId] = useState<string | null>(null);
+
+  const handleResetPassword = async (c: Collaborator) => {
+    if (!window.confirm(`¿Restablecer la contraseña de ${c.name}? La contraseña actual dejará de funcionar y se generará una nueva.`)) {
+      return;
+    }
+    setResettingId(c.id);
+    try {
+      const adminToken = sessionStorage.getItem('multioficios_admin_token') || undefined;
+      const result = await api.adminResetPassword(c.id, adminToken);
+      setPasswordReset({ id: c.id, name: c.name, password: result.password });
+    } catch (err) {
+      setPasswordReset({ id: c.id, name: c.name, error: (err as Error).message });
+    } finally {
+      setResettingId(null);
+    }
+  };
+
+  // Motor de base de datos real (lo informa el servidor)
+  const [dbEngine, setDbEngine] = useState<string>('Consultando...');
+  useEffect(() => {
+    if (activeTab !== 'seguridad') return;
+    fetch('/api/health')
+      .then((r) => r.json())
+      .then((h) => setDbEngine(String(h.database || '').split(':')[0] || 'Base de datos'))
+      .catch(() => setDbEngine('No disponible'));
+  }, [activeTab]);
+
   const handleDownloadBackup = () => {
     setBackupGenerated(true);
     const dataToExport = {
       timestamp: new Date().toISOString(),
       schema_version: '2.4.0',
-      database_engine: 'SQLite 3.45 / SQLAlchemy',
+      database_engine: dbEngine,
       collaborators,
       contracts,
       security_audit: {
-        e2ee_encryption: 'AES-256-GCM / Curve25519',
         habeas_data_compliance: 'Ley 1581 de 2012 (Colombia)',
-        backup_checksum_sha256: 'a9f239851c8901e82847d0e82c81923abfe',
       },
     };
 
@@ -454,7 +283,7 @@ certbot --nginx -d tu-dominio-multioficios.com`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `multioficios_sqlite_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `multioficios_backup_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -497,13 +326,6 @@ certbot --nginx -d tu-dominio-multioficios.com`;
                 <span className="hidden sm:inline">Bloquear Admin</span>
               </button>
             )}
-            <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer"
-              title="Cerrar panel"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
         </div>
 
@@ -750,6 +572,10 @@ certbot --nginx -d tu-dominio-multioficios.com`;
           {/* TAB 2: Métricas de la Plataforma */}
           {activeTab === 'metricas' && (
             <div className="space-y-6">
+              <AdminAgilityPanel collaborators={collaborators} />
+              <AdminControlCenter />
+              <AdminTrustDashboard />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200">
                   <div className="flex items-center justify-between text-stone-500">
@@ -834,6 +660,34 @@ certbot --nginx -d tu-dominio-multioficios.com`;
           {/* TAB 3: Directorio de Colaboradores */}
           {activeTab === 'colaboradores' && (
             <div className="space-y-4">
+              {passwordReset && (
+                <div
+                  className={`p-4 rounded-2xl border text-xs space-y-2 ${
+                    passwordReset.error ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                  }`}
+                >
+                  {passwordReset.error ? (
+                    <div className="font-bold">No se pudo restablecer la contraseña de {passwordReset.name}: {passwordReset.error}</div>
+                  ) : (
+                    <>
+                      <div className="font-extrabold">Nueva contraseña de {passwordReset.name}:</div>
+                      <div className="font-mono text-base font-black bg-white border border-emerald-300 rounded-lg px-3 py-2 select-all break-all">
+                        {passwordReset.password}
+                      </div>
+                      <div className="text-[11px]">
+                        Cópiala y entrégasela al técnico por un medio seguro. <b>No se vuelve a mostrar</b> y la anterior ya no funciona.
+                      </div>
+                    </>
+                  )}
+                  <button
+                    onClick={() => setPasswordReset(null)}
+                    className="px-3 py-1.5 rounded-lg bg-stone-900 text-amber-400 font-extrabold text-[11px] cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              )}
+
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2 border-b border-stone-200 text-xs">
                 <span className="text-stone-600 font-bold">
                   Directorio y Estado de Verificación ({collaborators.length} técnicos registrados)
@@ -929,6 +783,17 @@ certbot --nginx -d tu-dominio-multioficios.com`;
                           </button>
                         )}
 
+                        {!c.isDemo && (
+                          <button
+                            onClick={() => handleResetPassword(c)}
+                            disabled={resettingId === c.id}
+                            className="px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 bg-stone-100 text-stone-800 border border-stone-300 hover:bg-stone-200 shrink-0 disabled:opacity-60"
+                            title="Genera una contraseña nueva para este técnico (se muestra una sola vez)"
+                          >
+                            <span>{resettingId === c.id ? 'Generando...' : c.hasPassword ? 'Restablecer contraseña' : 'Crear contraseña'}</span>
+                          </button>
+                        )}
+
                         <button
                           onClick={() => handleStartEdit(c)}
                           className="px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 hover:border-amber-400 shrink-0 shadow-xs"
@@ -994,10 +859,10 @@ certbot --nginx -d tu-dominio-multioficios.com`;
                   <Database className="w-6 h-6 text-amber-600" />
                   <div>
                     <h4 className="text-sm font-bold text-stone-900">
-                      Motor de Datos SQLite & Copias de Seguridad Automáticas
+                      Base de Datos y Copias de Seguridad
                     </h4>
                     <p className="text-xs text-stone-500">
-                      Almacenamiento relacional ligero, cifrado en reposo y exportable para Hostinger VPS / Docker.
+                      Datos persistentes en la base de datos del servidor. Aquí puedes exportar una copia en JSON de colaboradores y contratos.
                     </p>
                   </div>
                 </div>
@@ -1005,358 +870,38 @@ certbot --nginx -d tu-dominio-multioficios.com`;
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-2">
                   <div className="p-3 bg-white rounded-xl border border-stone-200">
                     <span className="text-stone-400">Motor DB:</span>
-                    <div className="font-bold text-stone-800 mt-0.5">SQLite 3.45 con WAL</div>
+                    <div className="font-bold text-stone-800 mt-0.5">{dbEngine}</div>
                   </div>
                   <div className="p-3 bg-white rounded-xl border border-stone-200">
                     <span className="text-stone-400">Protección Habeas Data:</span>
                     <div className="font-bold text-stone-800 mt-0.5">Ley 1581 (Colombia)</div>
                   </div>
                   <div className="p-3 bg-white rounded-xl border border-stone-200">
-                    <span className="text-stone-400">Cifrado de Chat:</span>
-                    <div className="font-bold text-stone-800 mt-0.5">E2EE AES-256</div>
+                    <span className="text-stone-400">Transporte:</span>
+                    <div className="font-bold text-stone-800 mt-0.5">HTTPS (sin cifrado de extremo a extremo)</div>
                   </div>
                 </div>
 
                 <div className="pt-3 flex items-center justify-between border-t border-stone-200">
                   <span className="text-xs text-stone-600">
-                    {backupGenerated ? '✓ Copia de seguridad exportada con éxito.' : 'Última copia de seguridad: Hoy'}
+                    {backupGenerated ? '✓ Copia de seguridad exportada con éxito.' : 'Aún no se ha exportado una copia en esta sesión.'}
                   </span>
                   <button
-                    id="btn-download-sqlite-backup"
+                    id="btn-download-backup"
                     onClick={handleDownloadBackup}
                     className="px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs"
                   >
                     <Download className="w-4 h-4 text-amber-400" />
-                    <span>Descargar Backup de Base de Datos (.json / .sql)</span>
+                    <span>Exportar copia de datos (.json)</span>
                   </button>
                 </div>
               </div>
             </div>
           )}
 
-          {/* TAB 6: Arquitectura & Docker (Microservicios, Flask, SQLite, Hostinger VPS) */}
+          {/* TAB 6: Arquitectura y despliegue (documentación actualizada, ver DockerArchitectureModal) */}
           {activeTab === 'docker' && (
-            <div className="space-y-4">
-              {/* Internal Docker Navigation Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-200">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
-                    <FolderGit2 className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-black text-stone-900">
-                      Infraestructura de Microservicios & Contenedores Docker
-                    </h4>
-                    <p className="text-xs text-stone-500">
-                      Estructura modular en 3 carpetas: <code className="text-amber-700 bg-amber-50 px-1 py-0.5 rounded">frontend/</code>, <code className="text-blue-700 bg-blue-50 px-1 py-0.5 rounded">backend/</code> y <code className="text-emerald-700 bg-emerald-50 px-1 py-0.5 rounded">datos/</code>
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 bg-stone-100 p-1 rounded-xl">
-                  <button
-                    onClick={() => setDockerSubTab('estructura')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      dockerSubTab === 'estructura'
-                        ? 'bg-white text-blue-800 shadow-xs'
-                        : 'text-stone-600 hover:text-stone-900'
-                    }`}
-                  >
-                    3 Carpetas
-                  </button>
-                  <button
-                    onClick={() => setDockerSubTab('dockerfiles')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1 ${
-                      dockerSubTab === 'dockerfiles'
-                        ? 'bg-white text-blue-800 shadow-xs'
-                        : 'text-stone-600 hover:text-stone-900'
-                    }`}
-                  >
-                    <span>Dockerfiles</span>
-                    <span className="px-1 py-0.2 bg-amber-100 text-amber-800 text-[10px] rounded font-bold">2 archivos</span>
-                  </button>
-                  <button
-                    onClick={() => setDockerSubTab('docker')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      dockerSubTab === 'docker'
-                        ? 'bg-white text-blue-800 shadow-xs'
-                        : 'text-stone-600 hover:text-stone-900'
-                    }`}
-                  >
-                    docker-compose.yml
-                  </button>
-                  <button
-                    onClick={() => setDockerSubTab('backend')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      dockerSubTab === 'backend'
-                        ? 'bg-white text-blue-800 shadow-xs'
-                        : 'text-stone-600 hover:text-stone-900'
-                    }`}
-                  >
-                    Backend Node.js Express (Opción A)
-                  </button>
-                  <button
-                    onClick={() => setDockerSubTab('migraciones')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      dockerSubTab === 'migraciones'
-                        ? 'bg-white text-blue-800 shadow-xs'
-                        : 'text-stone-600 hover:text-stone-900'
-                    }`}
-                  >
-                    Migraciones SQLite
-                  </button>
-                  <button
-                    onClick={() => setDockerSubTab('hostinger')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      dockerSubTab === 'hostinger'
-                        ? 'bg-white text-blue-800 shadow-xs'
-                        : 'text-stone-600 hover:text-stone-900'
-                    }`}
-                  >
-                    Despliegue Hostinger VPS
-                  </button>
-                </div>
-              </div>
-
-              {/* Sub-view: 3 Carpetas */}
-              {dockerSubTab === 'estructura' && (
-                <div className="space-y-4 animate-in fade-in duration-150">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {/* 1. Frontend */}
-                    <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 shadow-xs space-y-2.5">
-                      <div className="flex items-center gap-2 text-amber-600">
-                        <Globe className="w-4 h-4" />
-                        <h5 className="font-extrabold text-stone-900 text-sm">/frontend</h5>
-                      </div>
-                      <p className="text-xs text-stone-600 leading-relaxed">
-                        Interfaz de usuario responsive construida con React 19, Tailwind CSS y Vite PWA.
-                      </p>
-                      <ul className="text-xs text-stone-700 space-y-1 font-mono bg-white p-3 rounded-xl border border-stone-200">
-                        <li>├── index.html</li>
-                        <li>├── src/</li>
-                        <li>├── public/</li>
-                        <li>├── package.json</li>
-                        <li>└── Dockerfile (Nginx)</li>
-                      </ul>
-                    </div>
-
-                    {/* 2. Backend */}
-                    <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 shadow-xs space-y-2.5">
-                      <div className="flex items-center gap-2 text-blue-600">
-                        <Server className="w-4 h-4" />
-                        <h5 className="font-extrabold text-stone-900 text-sm">/backend (Opción A)</h5>
-                      </div>
-                      <p className="text-xs text-stone-600 leading-relaxed">
-                        Microservicio Node.js + Express (TypeScript) con API RESTful, geocálculos Haversine y pasarela Escrow.
-                      </p>
-                      <ul className="text-xs text-stone-700 space-y-1 font-mono bg-white p-3 rounded-xl border border-stone-200">
-                        <li>├── src/server.ts</li>
-                        <li>├── package.json</li>
-                        <li>├── tsconfig.json</li>
-                        <li>└── Dockerfile (Node 22)</li>
-                      </ul>
-                    </div>
-
-                    {/* 3. Datos */}
-                    <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 shadow-xs space-y-2.5">
-                      <div className="flex items-center gap-2 text-emerald-600">
-                        <Database className="w-4 h-4" />
-                        <h5 className="font-extrabold text-stone-900 text-sm">/datos</h5>
-                      </div>
-                      <p className="text-xs text-stone-600 leading-relaxed">
-                        Persistencia relacional SQLite, esquemas DDL, scripts de migración Alembic y copias de seguridad.
-                      </p>
-                      <ul className="text-xs text-stone-700 space-y-1 font-mono bg-white p-3 rounded-xl border border-stone-200">
-                        <li>├── multioficios.db</li>
-                        <li>├── schema.sql</li>
-                        <li>├── init_db.py</li>
-                        <li>├── migrations/</li>
-                        <li>└── backup_util.py</li>
-                      </ul>
-                    </div>
-                  </div>
-
-                  <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-200/80 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2 text-stone-800">
-                      <CheckCircle2 className="w-4 h-4 text-blue-600" />
-                      <span>Estructura desacoplada y lista para compilar con un solo comando: <code>docker-compose up -d --build</code></span>
-                    </div>
-                    <span className="font-bold text-blue-700">Hostinger & VPS Ready</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Sub-view: Dockerfiles (Frontend y Backend con Descarga Directa) */}
-              {dockerSubTab === 'dockerfiles' && (
-                <div className="space-y-4 animate-in fade-in duration-150">
-                  <div className="p-4 bg-amber-50/80 rounded-2xl border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold">¿Por qué algunos descompresores no muestran los Dockerfile?</span>
-                      <p className="mt-0.5 text-amber-800 leading-relaxed">
-                        Los archivos <code>Dockerfile</code> por estándar de contenedores <strong>no tienen extensión</strong> (no terminan en <code>.txt</code> ni <code>.sh</code>). En Windows y Mac, el explorador a menudo los clasifica como archivo de sistema o los oculta si no está activa la opción de ver archivos sin extensión. Se han incluido copias <code>Dockerfile.txt</code> y <code>Dockerfile.frontend</code> / <code>Dockerfile.backend</code> en el proyecto, y también puedes descargarlos directamente a continuación:
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* 1. frontend/Dockerfile */}
-                  <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <FileCode className="w-4 h-4 text-amber-600" />
-                        <div>
-                          <span className="text-xs font-black text-stone-900">frontend/Dockerfile</span>
-                          <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-stone-200 text-stone-700 font-mono">Nginx Alpine</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => downloadFile('Dockerfile', frontendDockerfileSnippet)}
-                          className="flex items-center gap-1 text-xs font-bold text-amber-700 bg-white hover:bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-200 cursor-pointer shadow-xs transition"
-                          title="Descargar como archivo Dockerfile"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Descargar Dockerfile</span>
-                        </button>
-                        <button
-                          onClick={() => copyToClipboard(frontendDockerfileSnippet, 'frontend-docker')}
-                          className="flex items-center gap-1 text-xs font-bold text-stone-700 bg-white hover:bg-stone-100 px-2.5 py-1 rounded-xl border border-stone-200 cursor-pointer shadow-xs transition"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>{dockerCopiedKey === 'frontend-docker' ? '¡Copiado!' : 'Copiar'}</span>
-                        </button>
-                      </div>
-                    </div>
-                    <pre className="p-3 bg-stone-950 text-stone-200 rounded-xl text-xs font-mono overflow-x-auto border border-stone-800">
-                      {frontendDockerfileSnippet}
-                    </pre>
-                  </div>
-
-                  {/* 2. backend/Dockerfile */}
-                  <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <FileCode className="w-4 h-4 text-blue-600" />
-                        <div>
-                          <span className="text-xs font-black text-stone-900">backend/Dockerfile</span>
-                          <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-mono">Python 3.11 + Gunicorn + SQLite</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => downloadFile('Dockerfile', backendDockerfileSnippet)}
-                          className="flex items-center gap-1 text-xs font-bold text-blue-700 bg-white hover:bg-blue-50 px-2.5 py-1 rounded-xl border border-blue-200 cursor-pointer shadow-xs transition"
-                          title="Descargar como archivo Dockerfile"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Descargar Dockerfile</span>
-                        </button>
-                        <button
-                          onClick={() => copyToClipboard(backendDockerfileSnippet, 'backend-docker')}
-                          className="flex items-center gap-1 text-xs font-bold text-stone-700 bg-white hover:bg-stone-100 px-2.5 py-1 rounded-xl border border-stone-200 cursor-pointer shadow-xs transition"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>{dockerCopiedKey === 'backend-docker' ? '¡Copiado!' : 'Copiar'}</span>
-                        </button>
-                      </div>
-                    </div>
-                    <pre className="p-3 bg-stone-950 text-stone-200 rounded-xl text-xs font-mono overflow-x-auto border border-stone-800">
-                      {backendDockerfileSnippet}
-                    </pre>
-                  </div>
-                </div>
-              )}
-
-              {/* Sub-view: docker-compose.yml */}
-              {dockerSubTab === 'docker' && (
-                <div className="space-y-2.5 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-stone-700">docker-compose.yml (Orquestación de Microservicios)</span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => downloadFile('docker-compose.yml', dockerComposeSnippet)}
-                        className="flex items-center gap-1 text-xs font-bold text-blue-700 bg-white hover:bg-blue-50 px-2.5 py-1 rounded-xl border border-blue-200 cursor-pointer shadow-xs transition"
-                        title="Descargar docker-compose.yml"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Descargar</span>
-                      </button>
-                      <button
-                        onClick={() => copyToClipboard(dockerComposeSnippet, 'docker')}
-                        className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 bg-white px-3 py-1.5 rounded-xl border border-stone-200 cursor-pointer shadow-xs"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>{dockerCopiedKey === 'docker' ? '¡Copiado!' : 'Copiar Archivo'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <pre className="p-4 bg-stone-950 text-stone-200 rounded-2xl text-xs font-mono overflow-x-auto leading-relaxed border border-stone-800">
-                    {dockerComposeSnippet}
-                  </pre>
-                </div>
-              )}
-
-              {/* Sub-view: backend/src/server.ts */}
-              {dockerSubTab === 'backend' && (
-                <div className="space-y-2.5 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-stone-700">backend/src/server.ts (Node.js + Express REST API - Opción A)</span>
-                    <button
-                      onClick={() => copyToClipboard(expressAppSnippet, 'express')}
-                      className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 bg-white px-3 py-1.5 rounded-xl border border-stone-200 cursor-pointer shadow-xs"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>{dockerCopiedKey === 'express' ? '¡Copiado!' : 'Copiar Código'}</span>
-                    </button>
-                  </div>
-
-                  <pre className="p-4 bg-stone-950 text-stone-200 rounded-2xl text-xs font-mono overflow-x-auto leading-relaxed border border-stone-800">
-                    {expressAppSnippet}
-                  </pre>
-                </div>
-              )}
-
-              {/* Sub-view: Migraciones SQLite */}
-              {dockerSubTab === 'migraciones' && (
-                <div className="space-y-2.5 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-stone-700">Guía de Migraciones de Base de Datos SQLite (Alembic)</span>
-                    <button
-                      onClick={() => copyToClipboard(migrationsSnippet, 'migraciones')}
-                      className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 bg-white px-3 py-1.5 rounded-xl border border-stone-200 cursor-pointer shadow-xs"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>{dockerCopiedKey === 'migraciones' ? '¡Copiado!' : 'Copiar Comandos'}</span>
-                    </button>
-                  </div>
-
-                  <pre className="p-4 bg-stone-950 text-emerald-300 rounded-2xl text-xs font-mono overflow-x-auto leading-relaxed border border-stone-800">
-                    {migrationsSnippet}
-                  </pre>
-                </div>
-              )}
-
-              {/* Sub-view: Hostinger VPS */}
-              {dockerSubTab === 'hostinger' && (
-                <div className="space-y-2.5 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-stone-700">Instrucciones de Despliegue en Servidor Hostinger VPS</span>
-                    <button
-                      onClick={() => copyToClipboard(hostingerSnippet, 'hostinger')}
-                      className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 bg-white px-3 py-1.5 rounded-xl border border-stone-200 cursor-pointer shadow-xs"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>{dockerCopiedKey === 'hostinger' ? '¡Copiado!' : 'Copiar Guía'}</span>
-                    </button>
-                  </div>
-
-                  <pre className="p-4 bg-stone-950 text-amber-200 rounded-2xl text-xs font-mono overflow-x-auto leading-relaxed border border-stone-800">
-                    {hostingerSnippet}
-                  </pre>
-                </div>
-              )}
-            </div>
+            <DockerArchitectureModal onClose={() => setActiveTab('metricas')} />
           )}
         </div>
       </div>

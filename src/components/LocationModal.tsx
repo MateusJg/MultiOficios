@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, MapPin, Navigation, Check } from 'lucide-react';
+import { X, MapPin, Navigation, Check, AlertCircle } from 'lucide-react';
 import { LocationCoordinates } from '../types';
+import { SERVICE_AREA, isInsideServiceArea, OUT_OF_AREA_MESSAGE } from '../data/serviceArea';
 
 interface LocationModalProps {
   currentLocation: LocationCoordinates;
@@ -79,10 +80,18 @@ export const LocationModal: React.FC<LocationModalProps> = ({
     },
   ];
 
+  const [gpsError, setGpsError] = useState<string | null>(null);
+
   const handleUseGPS = () => {
+    setGpsError(null);
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          // Cobertura: por ahora solo Bogotá. Fuera de la zona no se cambia la ubicación.
+          if (!isInsideServiceArea(pos.coords.latitude, pos.coords.longitude)) {
+            setGpsError(`Tu ubicación está fuera de la zona de cobertura. ${OUT_OF_AREA_MESSAGE} Elige un barrio de la lista.`);
+            return;
+          }
           onSelectLocation({
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
@@ -93,9 +102,11 @@ export const LocationModal: React.FC<LocationModalProps> = ({
           onClose();
         },
         () => {
-          alert('No se pudo acceder al GPS. Selecciona una zona de la lista.');
+          setGpsError('No se pudo acceder al GPS. Selecciona una zona de la lista.');
         }
       );
+    } else {
+      setGpsError('Este navegador no permite usar el GPS. Selecciona una zona de la lista.');
     }
   };
 
@@ -126,6 +137,17 @@ export const LocationModal: React.FC<LocationModalProps> = ({
             <Navigation className="w-4 h-4 text-amber-700" />
             <span>Usar mi ubicación GPS actual en tiempo real</span>
           </button>
+
+          {gpsError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-800 font-bold flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{gpsError}</span>
+            </div>
+          )}
+
+          <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-[11px] text-sky-900 leading-snug">
+            <b>Cobertura:</b> por ahora solo {SERVICE_AREA.name} (zona rectangular delimitada por las coordenadas configuradas).
+          </div>
 
           <div className="text-xs font-bold text-stone-500 uppercase tracking-wider">
             Zonas y Barrios Frecuentes

@@ -53,12 +53,12 @@ export const TrackingModal: React.FC<TrackingModalProps> = ({
 
   const STATUS_STEPS: { key: ServiceStatus; label: string; desc: string }[] = [
     { key: 'solicitado', label: '1. Solicitud', desc: 'Labor enviada' },
-    { key: 'fondos_en_custodia', label: '2. Custodia Escrow', desc: 'Pago congelado y seguro' },
+    { key: 'fondos_en_custodia', label: '2. Anticipo', desc: 'Solo si fue acordado' },
     { key: 'en_camino', label: '3. En Camino', desc: 'Desplazamiento con GPS' },
     { key: 'en_sitio', label: '4. En Sitio', desc: 'Check-in verificado' },
     { key: 'en_ejecucion', label: '5. En Ejecución', desc: 'Obra y bitácora de fotos' },
     { key: 'revision_calidad', label: '6. Calidad & Acta', desc: 'Aprobación del cliente' },
-    { key: 'finalizado', label: '7. Finalizado', desc: 'Pago liberado al técnico' },
+    { key: 'finalizado', label: '7. Finalizado', desc: 'Pago registrado (simulado)' },
   ];
 
   const getStepIndex = (status: ServiceStatus) => {
@@ -70,7 +70,7 @@ export const TrackingModal: React.FC<TrackingModalProps> = ({
   const handleSimulateNextStep = () => {
     if (!contract) return;
     const flow: ServiceStatus[] = [
-      'fondos_en_custodia',
+      ...(contract.paymentTiming === 'final' || contract.escrowStatus === 'pendiente_pago' ? [] : ['fondos_en_custodia' as ServiceStatus]),
       'en_camino',
       'en_sitio',
       'en_ejecucion',
@@ -85,7 +85,7 @@ export const TrackingModal: React.FC<TrackingModalProps> = ({
       else if (next === 'en_sitio') note = 'Llegada y check-in GPS confirmado en la ubicación.';
       else if (next === 'en_ejecucion') note = 'Comenzando labores técnicas y adecuaciones.';
       else if (next === 'revision_calidad') note = 'Trabajo terminado. Listo para inspección del cliente.';
-      else if (next === 'finalizado') note = 'Acta de entrega aprobada. Fondos transferidos.';
+      else if (next === 'finalizado') note = 'Entrega aprobada. Pago simulado pendiente de confirmación.';
       onUpdateStatus(contract.id, next, note);
     }
   };
@@ -353,16 +353,23 @@ export const TrackingModal: React.FC<TrackingModalProps> = ({
             </div>
 
             {/* Release Escrow / Acta de Entrega Action */}
-            {contract.escrowStatus === 'fondos_retenidos' ? (
+            {(contract.escrowStatus === 'fondos_retenidos' || contract.escrowStatus === 'pendiente_pago') && contract.status !== 'revision_calidad' && contract.status !== 'finalizado' ? (
+              <div className="p-5 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs text-amber-900">
+                <div className="text-sm font-bold">{contract.escrowStatus === 'pendiente_pago' ? 'Pago al finalizar' : 'Pago anticipado simulado'}</div>
+                <p className="mt-0.5">
+                  {contract.escrowStatus === 'pendiente_pago' ? 'No se exigió pago anticipado. El cliente podrá aprobar la entrega y registrar el pago simulado cuando termine el trabajo.' : 'Se registró un pago anticipado de demostración. No existe custodia real. El cliente podrá aprobar la entrega cuando el trabajo esté terminado.'}
+                </p>
+              </div>
+            ) : (contract.escrowStatus === 'fondos_retenidos' || contract.escrowStatus === 'pendiente_pago') ? (
               <div className="p-5 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="flex items-start gap-3">
                   <FileCheck className="w-6 h-6 text-emerald-600 shrink-0 mt-1" />
                   <div>
                     <div className="text-sm font-bold text-emerald-950">
-                      Acta de Entrega Digital & Liberación de Pago
+                      Acta de entrega y confirmación del pago simulado
                     </div>
                     <p className="text-xs text-emerald-800 mt-0.5">
-                      ¿La labor fue completada a satisfacción? Al hacer clic en el botón, apruebas la entrega del trabajo y liberas inmediatamente los ${contract.totalAmount.toLocaleString('es-CO')} COP en custodia al técnico.
+                      ¿La labor fue completada a satisfacción? Al confirmar se registrará el pago final simulado por ${contract.totalAmount.toLocaleString('es-CO')} COP, o se cerrará el anticipo simulado si ya existía. No se transfiere dinero real.
                     </p>
                   </div>
                 </div>
@@ -372,7 +379,7 @@ export const TrackingModal: React.FC<TrackingModalProps> = ({
                   onClick={() => onReleaseEscrow(contract.id)}
                   className="w-full sm:w-auto px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-black shadow-md shadow-emerald-600/20 whitespace-nowrap cursor-pointer"
                 >
-                  Firmar Acta & Liberar Pago
+                  Aprobar entrega y registrar pago
                 </button>
               </div>
             ) : (

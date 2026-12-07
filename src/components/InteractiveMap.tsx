@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Collaborator, LocationCoordinates } from '../types';
+import { SERVICE_AREA, SERVICE_AREA_MIDPOINT, isInsideServiceArea } from '../data/serviceArea';
 import { MapPin, Navigation, Eye, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface InteractiveMapProps {
@@ -30,11 +31,44 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
+    // Cobertura: el mapa no se puede alejar ni desplazar fuera de la zona atendida (Bogotá y alrededores)
+    const { south, north, west, east } = SERVICE_AREA.bounds;
+    const areaBounds = L.latLngBounds([south, west], [north, east]);
+
     const map = L.map(mapContainerRef.current, {
-      center: [userLocation.lat, userLocation.lng],
+      center: isInsideServiceArea(userLocation.lat, userLocation.lng)
+        ? [userLocation.lat, userLocation.lng]
+        : [SERVICE_AREA_MIDPOINT.lat, SERVICE_AREA_MIDPOINT.lng],
       zoom: 13,
+      zoomSnap: 0,
+      minZoom: 9,
       zoomControl: false,
+      maxBounds: areaBounds,
+      maxBoundsViscosity: 1.0,
     });
+
+    // El zoom mínimo debe impedir ver zonas fuera del rectángulo.
+    // getBoundsZoom(..., true) calcula el zoom necesario para cubrir el viewport.
+    const enforceMapBounds = () => {
+      const minimumZoom = map.getBoundsZoom(areaBounds, true);
+      if (Number.isFinite(minimumZoom)) {
+        map.setMinZoom(minimumZoom);
+        if (map.getZoom() < minimumZoom) map.setZoom(minimumZoom, { animate: false });
+      }
+      map.panInsideBounds(areaBounds, { animate: false });
+    };
+    enforceMapBounds();
+    map.on('resize', enforceMapBounds);
+
+    const coverageNote = new L.Control({ position: 'bottomleft' });
+    coverageNote.onAdd = () => {
+      const div = L.DomUtil.create('div');
+      div.style.cssText =
+        'background:rgba(255,255,255,0.92);padding:3px 8px;border-radius:8px;font:600 10px/1.3 system-ui,sans-serif;color:#44403c;border:1px solid #d6d3d1;';
+      div.textContent = `Cobertura rectangular: ${SERVICE_AREA.name}`;
+      return div;
+    };
+    coverageNote.addTo(map);
 
     // OpenStreetMap official tiles (100% free, open-source, no API key or watermark required)
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -260,7 +294,9 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   const recenterMap = () => {
     if (mapInstanceRef.current && mapContainerRef.current) {
       try {
-        mapInstanceRef.current.flyTo([userLocation.lat, userLocation.lng], 13, {
+        mapInstanceRef.current.flyTo(isInsideServiceArea(userLocation.lat, userLocation.lng)
+          ? [userLocation.lat, userLocation.lng]
+          : [SERVICE_AREA_MIDPOINT.lat, SERVICE_AREA_MIDPOINT.lng], 13, {
           duration: 0.8,
         });
       } catch {

@@ -38,11 +38,13 @@ export const HireModal: React.FC<HireModalProps> = ({
   const [scheduledDate, setScheduledDate] = useState<string>('Hoy, jornada inmediata');
   const [scheduledTime, setScheduledTime] = useState<string>('08:00 AM');
   const [workAddress, setWorkAddress] = useState<string>(userLocation.address || 'Calle 8 # 78-45');
-  const [paymentMethod, setPaymentMethod] = useState<'pse' | 'tarjeta' | 'billetera'>('pse');
+  const [paymentTiming, setPaymentTiming] = useState<'final' | 'advance'>('final');
+  const [paymentMethod, setPaymentMethod] = useState<'pse' | 'tarjeta' | 'breb'>('pse');
   const [bankSelected, setBankSelected] = useState<string>('Bancolombia');
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [demoKey, setDemoKey] = useState<string>('');
   const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [step, setStep] = useState<'details' | 'payment' | 'confirmation'>('details');
+  const [step, setStep] = useState<'details' | 'payment' | 'breb-demo' | 'confirmation'>('details');
 
   // Pricing math
   const baseRate = serviceType === 'jornal' 
@@ -51,8 +53,8 @@ export const HireModal: React.FC<HireModalProps> = ({
       ? collaborator.hourlyRate * unitsCount 
       : 180000; // precio estimado por obra
 
-  const arlInsuranceFee = 12000; // Póliza ARL Riesgo III/IV por día
-  const platformProtectionFee = Math.round(baseRate * 0.05); // 5% Custodia Escrow y Garantía
+  const arlInsuranceFee = 0; // No se cobra póliza ni cobertura ARL simulada
+  const platformProtectionFee = Math.round(baseRate * 0.05); // 5% tarifa de plataforma
   const totalAmount = baseRate + arlInsuranceFee + platformProtectionFee;
 
   const handleProceedToPayment = (e: React.FormEvent) => {
@@ -72,27 +74,22 @@ export const HireModal: React.FC<HireModalProps> = ({
       // 0. Sincronizar colaborador en el backend por si fue registrado o actualizado recientemente
       api.syncCollaborator(collaborator).catch(() => {});
 
-      // 1. Iniciar transacción en pasarela de pagos con custodia fiduciaria
-      const selectedBankName = bankSelected || 'Bancolombia';
-      const normalizedServiceType = serviceType === 'horas' ? 'por_horas' : serviceType;
-
-      const paymentReceipt = await api.initiatePayment({
-        method: paymentMethod,
-        bankEntity: selectedBankName,
-        amount: totalAmount,
-        collaboratorId: collaborator.id,
-        serviceType: normalizedServiceType,
-        unitsCount,
-        baseAmount: baseRate,
-        collaboratorDailyRate: collaborator.dailyRate,
-        collaboratorHourlyRate: collaborator.hourlyRate,
-        workDescription,
-      });
-
-      if (!paymentReceipt || !paymentReceipt.ok) {
-        throw new Error('La pasarela de pagos no pudo procesar la transacción.');
+      // El pago anticipado es opcional; por defecto se contrata sin pagar.
+      let paymentReceipt: any = null;
+      if (paymentTiming === 'advance') {
+        const selectedBankName = paymentMethod === 'breb' ? 'Bre-B (llaves) · SIMULACIÓN' : (bankSelected || 'Bancolombia');
+        paymentReceipt = await api.initiatePayment({
+          method: paymentMethod, bankEntity: selectedBankName, amount: totalAmount,
+          collaboratorId: collaborator.id,
+          serviceType: serviceType === 'horas' ? 'por_horas' : serviceType,
+          unitsCount, baseAmount: baseRate,
+          collaboratorDailyRate: collaborator.dailyRate,
+          collaboratorHourlyRate: collaborator.hourlyRate, workDescription,
+        });
+        if (!paymentReceipt?.ok) throw new Error('No se pudo registrar el anticipo simulado.');
+        issuedReceipt = paymentReceipt;
       }
-      issuedReceipt = paymentReceipt;
+      const normalizedServiceType = serviceType === 'horas' ? 'por_horas' : serviceType;
 
       // 2. Crear y validar contrato en el servidor Express con tarifas verificadas
       const res = await api.createContract({
@@ -110,8 +107,9 @@ export const HireModal: React.FC<HireModalProps> = ({
         scheduledDate,
         scheduledTime,
         paymentMethod,
-        paymentTransactionId: paymentReceipt.transactionId,
-        paymentReceiptAmount: paymentReceipt.amount,
+        paymentTiming,
+        paymentTransactionId: paymentReceipt?.transactionId,
+        paymentReceiptAmount: paymentReceipt?.amount,
         collaboratorDailyRate: collaborator.dailyRate,
         collaboratorHourlyRate: collaborator.hourlyRate,
         clientId: clientProfile?.id || 'client-me',
@@ -178,7 +176,7 @@ export const HireModal: React.FC<HireModalProps> = ({
           <div>
             <span className="font-bold text-amber-900">MODO PRUEBA (Sandbox):</span>
             <span className="text-amber-800 ml-1">
-              La pasarela y la custodia fiduciaria operan en entorno simulado para pruebas. No se debitan fondos bancarios reales.
+              Los pagos son simulados. El pago al finalizar es la opción predeterminada; no existe custodia fiduciaria real.
             </span>
           </div>
         </div>
@@ -192,7 +190,7 @@ export const HireModal: React.FC<HireModalProps> = ({
           <div className="w-8 h-px bg-stone-300"></div>
           <div className={`flex items-center gap-1.5 ${step === 'payment' ? 'text-amber-600 font-bold' : 'text-stone-500'}`}>
             <span className="w-5 h-5 rounded-full bg-stone-200 text-stone-700 flex items-center justify-center text-[11px]">2</span>
-            <span>Pago Seguro en Custodia (Escrow)</span>
+            <span>Modalidad de pago</span>
           </div>
         </div>
 
@@ -342,7 +340,7 @@ export const HireModal: React.FC<HireModalProps> = ({
               <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-3">
                 <ShieldCheck className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
                 <div className="text-xs text-amber-900 leading-relaxed">
-                  <b>Cobertura de Seguridad Integral MultiOficios:</b> Incluye cobertura ARL temporal durante la jornada de trabajo, verificación de antecedentes y garantía de satisfacción con retención de pago en custodia.
+                  <b>Cobertura de Seguridad Integral MultiOficios:</b> Este simulador NO incluye póliza, cobertura ARL, verificación asegurada ni custodia real.
                 </div>
               </div>
 
@@ -351,18 +349,18 @@ export const HireModal: React.FC<HireModalProps> = ({
                   type="submit"
                   className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-amber-600/20 transition cursor-pointer"
                 >
-                  Continuar al Pago Seguro en Custodia →
+                  Continuar a modalidad de pago →
                 </button>
               </div>
             </form>
-          ) : (
+          ) : step === 'payment' ? (
             <div className="space-y-4">
               {/* Payment Error Alert */}
               {paymentError && (
                 <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 animate-in fade-in">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div>
-                    <b className="font-bold text-rose-900">No se pudo procesar la transacción fiduciaria:</b>
+                    <b className="font-bold text-rose-900">No se pudo registrar la contratación:</b>
                     <p className="mt-0.5 text-rose-700">{paymentError}</p>
                   </div>
                 </div>
@@ -371,37 +369,37 @@ export const HireModal: React.FC<HireModalProps> = ({
               {/* Payment Summary */}
               <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200 space-y-2 text-xs">
                 <div className="font-bold text-stone-800 pb-2 border-b border-stone-200">
-                  Desglose de Pago & Custodia (Escrow)
+                  Resumen económico del servicio
                 </div>
                 <div className="flex justify-between text-stone-600">
                   <span>Mano de obra ({serviceType === 'jornal' ? `${unitsCount} Jornal(es)` : 'Labor contratada'}):</span>
                   <span className="font-bold text-stone-800">${baseRate.toLocaleString('es-CO')}</span>
                 </div>
                 <div className="flex justify-between text-stone-600">
-                  <span>Póliza de Seguridad y ARL Riesgo Laboral:</span>
-                  <span className="font-bold text-stone-800">${arlInsuranceFee.toLocaleString('es-CO')}</span>
-                </div>
-                <div className="flex justify-between text-stone-600">
-                  <span>Tarifa de Custodia y Garantía MultiOficios (5%):</span>
+                  <span>Tarifa de plataforma MultiOficios (5%):</span>
                   <span className="font-bold text-stone-800">${platformProtectionFee.toLocaleString('es-CO')}</span>
                 </div>
                 <div className="flex justify-between text-sm font-black text-stone-950 pt-2 border-t border-stone-200">
-                  <span>Total a Depositar en Custodia:</span>
+                  <span>Total acordado:</span>
                   <span className="text-amber-600">${totalAmount.toLocaleString('es-CO')} COP</span>
                 </div>
               </div>
 
-              {/* Escrow Guarantee Callout */}
-              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
-                <Lock className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                <div className="text-xs text-emerald-900 leading-relaxed">
-                  <b>¿Cómo funciona la Custodia Segura (Escrow)?</b><br />
-                  Tu dinero NO se entrega de inmediato al técnico. Permanece protegido y congelado en una cuenta fiduciaria segura. Solo se transferirá a {collaborator.name} cuando verifiques que la obra o labor fue completada satisfactoriamente y firmes digitalmente el acta de entrega.
-                </div>
-              </div>
+              <fieldset className="rounded-2xl border border-stone-200 p-4 space-y-3">
+                <legend className="text-sm font-bold text-stone-900 px-1">¿Cuándo deseas pagar?</legend>
+                <label className="flex items-start gap-2 text-sm cursor-pointer">
+                  <input type="radio" name="payment-timing" checked={paymentTiming === 'final'} onChange={() => setPaymentTiming('final')} />
+                  <span><b>Pago al finalizar (recomendado)</b><br/><span className="text-xs text-stone-600">Contrata ahora sin pagar. El cliente paga después de aprobar la entrega.</span></span>
+                </label>
+                <label className="flex items-start gap-2 text-sm cursor-pointer">
+                  <input type="radio" name="payment-timing" checked={paymentTiming === 'advance'} onChange={() => setPaymentTiming('advance')} />
+                  <span><b>Pago anticipado voluntario (simulado)</b><br/><span className="text-xs text-stone-600">Pago completo acordado de ${totalAmount.toLocaleString('es-CO')}; no existe custodia real. No se admiten anticipos parciales en esta versión.</span></span>
+                </label>
+              </fieldset>
+              {paymentTiming === 'final' && <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900">No se realizará ningún cobro al contratar. La obra podrá comenzar y el pago quedará pendiente hasta la conformidad del cliente.</div>}
 
               {/* Payment Gateway Options */}
-              <div>
+              {paymentTiming === 'advance' && <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">
                   Selecciona Medio de Pago Seguro
                 </label>
@@ -434,20 +432,20 @@ export const HireModal: React.FC<HireModalProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setPaymentMethod('billetera')}
+                    onClick={() => setPaymentMethod('breb')}
                     className={`p-3 rounded-2xl border text-center transition cursor-pointer ${
-                      paymentMethod === 'billetera'
+                      paymentMethod === 'breb'
                         ? 'border-emerald-600 bg-emerald-50/50 ring-2 ring-emerald-600/20'
                         : 'border-stone-200 bg-white hover:bg-stone-50'
                     }`}
                   >
-                    <div className="font-black text-xs text-stone-900">Wompi / ePayco</div>
-                    <div className="text-[10px] text-stone-500">Billeteras digitales</div>
+                    <div className="font-black text-xs text-stone-900">Bre-B (llaves)</div>
+                    <div className="text-[10px] text-stone-500">Transferencia por llave · demo</div>
                   </button>
                 </div>
-              </div>
+              </div>}
 
-              {paymentMethod === 'pse' && (
+              {paymentTiming === 'advance' && paymentMethod === 'pse' && (
                 <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold text-stone-700 flex items-center gap-1.5">
@@ -484,6 +482,11 @@ export const HireModal: React.FC<HireModalProps> = ({
                 </div>
               )}
 
+              {paymentTiming === 'advance' && paymentMethod === 'breb' && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
+                  <b>Bre-B — simulación académica.</b> No se solicitan llaves reales ni se transfiere dinero. Al continuar se abrirá una pantalla de pago ficticia para confirmar o cancelar.
+                </div>
+              )}
               <div className="flex items-center justify-between pt-3">
                 <button
                   type="button"
@@ -495,13 +498,39 @@ export const HireModal: React.FC<HireModalProps> = ({
 
                 <button
                   type="button"
-                  onClick={handleExecutePayment}
+                  onClick={() => { setPaymentError(null); if (paymentTiming === 'final') void handleExecutePayment(); else setStep('breb-demo'); }}
                   disabled={isProcessing}
                   className="px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-emerald-600/20 transition cursor-pointer disabled:opacity-50 flex items-center gap-2"
                 >
                   <Lock className="w-4 h-4" />
-                  <span>{isProcessing ? 'Procesando Custodia Segura...' : `Depositar $${totalAmount.toLocaleString('es-CO')} en Custodia`}</span>
+                  <span>{isProcessing ? 'Registrando contratación...' : paymentTiming === 'final' ? 'Confirmar contratación sin pago anticipado' : `Continuar con pago anticipado simulado ($${totalAmount.toLocaleString('es-CO')})`}</span>
                 </button>
+              </div>
+            </div>
+          ) : null}
+          {step === 'breb-demo' && (
+            <div className="p-6 space-y-5" role="region" aria-label="Simulador de pagos">
+              <div className="rounded-2xl border-2 border-blue-200 bg-blue-50 p-4 space-y-2">
+                <div className="text-lg font-black text-blue-950">Simulador de pagos · MultiOficios</div>
+                <p className="text-xs font-bold text-blue-800">ENTORNO DE PRUEBAS — NO ES UN PORTAL BANCARIO REAL</p>
+                <p className="text-sm text-blue-950">Medio seleccionado: <b>{paymentMethod === 'breb' ? 'Bre-B (llaves)' : paymentMethod === 'pse' ? 'PSE (simulado)' : 'Tarjeta (simulada)'}</b></p>
+                <div className="text-3xl font-black text-blue-950">${totalAmount.toLocaleString('es-CO')} COP</div>
+                <p className="text-xs text-blue-900">Beneficiario: MultiOficios · Contratación de {collaborator.name}</p>
+              </div>
+              {paymentTiming === 'advance' && paymentMethod === 'breb' && (
+                <div className="space-y-2">
+                  <label htmlFor="demo-breb-key" className="text-xs font-bold text-stone-800">Identificador ficticio de prueba (opcional)</label>
+                  <input id="demo-breb-key" type="text" maxLength={40} autoComplete="off" value={demoKey} onChange={e => setDemoKey(e.target.value)} placeholder="Ej.: DEMO-CLIENTE-01 (no escribas una llave real)" className="w-full rounded-xl border border-stone-300 p-3 text-sm" />
+                  <p className="text-xs text-stone-600">No introduzcas números de cuenta, teléfonos, correos, claves, PIN ni llaves Bre-B reales. Este dato no se envía al servidor.</p>
+                </div>
+              )}
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950">
+                Confirmar registrará un pago anticipado <b>simulado</b> por el total acordado. No se mueve dinero ni existe custodia fiduciaria real.
+              </div>
+              {paymentError && <p role="alert" className="text-xs text-red-700">{paymentError}</p>}
+              <div className="flex flex-wrap gap-3 justify-end">
+                <button type="button" disabled={isProcessing} onClick={() => setStep('payment')} className="rounded-xl border border-stone-300 px-4 py-3 text-sm font-bold">Cancelar / Volver</button>
+                <button type="button" disabled={isProcessing} onClick={handleExecutePayment} className="rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{isProcessing ? 'Registrando simulación…' : 'Confirmar pago simulado'}</button>
               </div>
             </div>
           )}
